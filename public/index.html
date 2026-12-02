@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>主日聚會課程表</title>
+
+    <!-- Tabulator CSS -->
+    <link href="https://unpkg.com/tabulator-tables@6.2.5/dist/css/tabulator.min.css" rel="stylesheet" />
+
+    <link rel="stylesheet" href="./style.css" />
+    <!-- html2pdf.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <!-- SheetJS for Excel export -->
+    <script src="https://unpkg.com/xlsx/dist/xlsx.full.min.js"></script>
+</head>
+
+<body>
+    <div class="page">
+        <header class="header">
+            <div style="display: flex;justify-content: space-around;">
+                <h1 id="page-title">載入中...</h1>
+                <p id="version-info" class="version-info" style="font-size: 10px;"></p>
+            </div>
+            <div class="header-actions">
+                <button id="toggle-notes-btn" class="toggle-btn" type="button">📋 教材</button>
+                <a class="admin-link" href="./admin.html">⚙️ 後臺管理</a>
+            </div>
+            <div id="page-notes" class="notes hidden"></div>
+        </header>
+
+        <main class="content">
+            <div class="toolbar-header">
+                <button id="reload-btn" style="width: 32%;color: white;">重新載入資料</button>
+                <button id="toggle-filters-btn" class="toggle-btn" type="button" style="width: 32%;">⚙️ 篩選條件</button>
+                <button id="print-a4-btn" style="width: 32%;color: white;background-color: rgb(55, 106, 8);">🖨️ 匯出
+                    PDF</button>
+            </div>
+            <div id="filters-container" class="filters-container hidden">
+                <div class="toolbar">
+                    <select id="filter-select">
+                        <option value="all">活動：全部</option>
+                        <option value="science">科學營</option>
+                        <option value="friends">朋友日</option>
+                        <option value="character">品格園</option>
+                        <option value="gathering">集中主日聚會</option>
+                    </select>
+                    <select id="month-select">
+                        <option value="all">月份：全部</option>
+                        <option value="5">5月</option>
+                        <option value="6">6月</option>
+                        <option value="7">7月</option>
+                        <option value="8">8月</option>
+                        <option value="9">9月</option>
+                        <option value="10">10月</option>
+                        <option value="11">11月</option>
+                        <option value="12">12月</option>
+                        <option value="1">1月</option>
+                        <option value="2">2月</option>
+                    </select>
+                    <!-- <select id="age-select">
+                        <option value="all">年齡：全部</option>
+                        <option value="preschool">學齡前</option>
+                        <option value="school">學齡</option>
+                    </select> -->
+                    <select id="view-mode-select">
+                        <option value="calendar">月曆模式</option>
+                        <option value="week" selected>本週列表</option>
+                    </select>
+                    <!-- <button id="export-excel-btn" style="margin-left:8px;">📥 匯出 Excel</button> -->
+                    <!-- <button id="download-pdf-btn">下載 PDF</button> -->
+                </div>
+            </div>
+
+            <div class="table-wrapper">
+                <div id="calendar-container"></div>
+                <div id="week-view-container" class="hidden"></div>
+            </div>
+            <div id="calendar-modal-overlay" class="calendar-modal-overlay hidden">
+                <div class="calendar-modal">
+                    <button id="calendar-modal-close" class="calendar-modal-close" type="button">×</button>
+                    <div id="calendar-detail" class="calendar-detail"></div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script src="./app.js"></script>
+</body>
+
+</html>

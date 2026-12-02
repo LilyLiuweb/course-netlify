@@ -1,0 +1,676 @@
+﻿const calendarState = {
+  selectedDateKey: null,
+  scheduleMap: new Map(),
+  data: null,
+  mode: 'week',
+  filterType: 'all',
+  monthFilter: 'all',
+  ageFilter: 'all'
+};
+
+function parseTaiwaneseDate(dateStr) {
+  const parts = dateStr.split('/');
+  const year = 1911 + parseInt(parts[0], 10);
+  const month = parseInt(parts[1], 10) - 1;
+  const day = parseInt(parts[2], 10);
+  return new Date(year, month, day);
+}
+
+function formatDateKey(date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function formatReadableDate(date) {
+  return `${date.getFullYear()}/${String(date.getMonth() + 1).padStart(2, '0')}/${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function getWeekRange(referenceDate) {
+  const date = new Date(referenceDate);
+  const day = date.getDay();
+  const start = new Date(date);
+  start.setDate(date.getDate() - day);
+  const end = new Date(start);
+  end.setDate(start.getDate() + 6);
+  return { start, end };
+}
+
+function getWeekColumnInfos(visibleColumnInfos) {
+  return visibleColumnInfos;
+}
+
+function renderWeekView(visibleColumnInfos, data) {
+  const weekViewContainer = document.getElementById('week-view-container');
+  weekViewContainer.innerHTML = '';
+  const weekInfos = getWeekColumnInfos(visibleColumnInfos);
+
+  const grid = document.createElement('div');
+  grid.className = 'week-view-grid';
+
+  const rows = Array.isArray(data.rows) ? data.rows : [];
+  const preSchoolServants = findRow(rows, row => /學齡前.*服事者/.test(row.group));
+  const schoolAgeServants = findRow(rows, row => /學齡(?!前).*服事者/.test(row.group));
+  const preSchoolContent = findRow(rows, row => /學齡前.*課程/.test(row.group) || /學齡前.*詩歌/.test(row.group));
+  const schoolAgeContent = findRow(rows, row => /^(?!.*前).*學齡.*課程/.test(row.group));
+
+  weekInfos.forEach((info) => {
+    const date = parseTaiwaneseDate(info.date);
+    const key = formatDateKey(date);
+    const eventType = getEventTypeForColumn(data, info.index);
+    const card = document.createElement('article');
+    card.className = 'week-day-card';
+
+    const header = document.createElement('div');
+    header.className = 'week-day-header';
+    header.innerHTML = `
+      <div>
+        <div class="week-day-title">${formatReadableDate(date)}</div>
+        <div class="week-day-label">${['日','一','二','三','四','五','六'][date.getDay()]}</div>
+      </div>
+      <div class="event-tag event-tag-${eventType}">${getEventLabel(eventType)}</div>
+    `;
+    card.appendChild(header);
+
+    const sections = [
+      { title: '學齡前服事者', text: getCellText(preSchoolServants, info.index) },
+      { title: '學齡服事者', text: getCellText(schoolAgeServants, info.index) },
+      { title: '學齡前課程 / 詩歌', text: getCellText(preSchoolContent, info.index) },
+      { title: '學齡課程 / 詩歌', text: getCellText(schoolAgeContent, info.index) }
+    ];
+
+    sections.forEach(section => {
+      const sectionEl = document.createElement('div');
+      sectionEl.className = 'week-day-section';
+      sectionEl.innerHTML = `<h3>${section.title}</h3><div class="week-day-text">${section.text || '尚無資料'}</div>`;
+      card.appendChild(sectionEl);
+    });
+
+    grid.appendChild(card);
+  });
+
+  weekViewContainer.appendChild(grid);
+}
+
+function groupColumnInfosByMonth(visibleColumnInfos) {
+  const groups = new Map();
+
+  visibleColumnInfos.forEach(info => {
+    const date = parseTaiwaneseDate(info.date);
+    const year = date.getFullYear();
+    const month = date.getMonth() + 1;
+    const key = `${year}-${String(month).padStart(2, '0')}`;
+    if (!groups.has(key)) {
+      groups.set(key, { year, month, infos: [] });
+    }
+    groups.get(key).infos.push(info);
+  });
+
+  return Array.from(groups.values()).sort((a, b) => a.year - b.year || a.month - b.month);
+}
+
+function renderView(visibleColumnInfos, data) {
+  const mode = calendarState.mode;
+  const calendarContainer = document.getElementById('calendar-container');
+  const weekViewContainer = document.getElementById('week-view-container');
+
+  if (mode === 'week') {
+    calendarContainer.classList.add('hidden');
+    weekViewContainer.classList.remove('hidden');
+    renderWeekView(visibleColumnInfos, data);
+  } else {
+    calendarContainer.classList.remove('hidden');
+    weekViewContainer.classList.add('hidden');
+    renderCalendar(visibleColumnInfos, data);
+  }
+}
+
+function getCellText(row, index) {
+  if (!row || !Array.isArray(row.cells) || row.cells.length === 0) {
+    return '';
+  }
+
+  const cells = row.cells;
+  const wrappedIndex = index % cells.length;
+  const cell = cells[wrappedIndex];
+  return cell && cell.text ? cell.text.trim().replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])).replace(/\n/g, '<br>') : '';
+}
+
+function findRow(rows, matcher) {
+  return (Array.isArray(rows) ? rows.find(matcher) : undefined);
+}
+
+function renderCalendar(visibleColumnInfos, data) {
+  calendarState.data = data;
+  calendarState.scheduleMap.clear();
+  const calendarContainer = document.getElementById('calendar-container');
+  const detailPanel = document.getElementById('calendar-detail');
+  detailPanel.classList.add('hidden');
+
+  visibleColumnInfos.forEach((info) => {
+    const date = parseTaiwaneseDate(info.date);
+    const key = formatDateKey(date);
+    calendarState.scheduleMap.set(key, {
+      index: info.index,
+      date,
+      eventType: getEventTypeForColumn(data, info.index)
+    });
+  });
+
+  calendarContainer.innerHTML = '';
+  const monthGroups = groupColumnInfosByMonth(visibleColumnInfos);
+  const weekdayLabels = ['日', '一', '二', '三', '四', '五', '六'];
+
+  monthGroups.forEach((group) => {
+    const monthBlock = document.createElement('section');
+    monthBlock.className = 'month-block';
+
+    const title = document.createElement('div');
+    title.className = 'month-title';
+    title.textContent = `${group.year} 年 ${group.month} 月`;
+    monthBlock.appendChild(title);
+
+    const weekdayRow = document.createElement('div');
+    weekdayRow.className = 'calendar-weekdays';
+    weekdayLabels.forEach((label) => {
+      const weekdayCell = document.createElement('div');
+      weekdayCell.className = 'weekday';
+      weekdayCell.textContent = label;
+      weekdayRow.appendChild(weekdayCell);
+    });
+    monthBlock.appendChild(weekdayRow);
+
+    const monthGrid = document.createElement('div');
+    monthGrid.className = 'month-grid';
+
+    const firstDay = new Date(group.year, group.month - 1, 1);
+    const daysInMonth = new Date(group.year, group.month, 0).getDate();
+
+    for (let i = 0; i < firstDay.getDay(); i += 1) {
+      const filler = document.createElement('div');
+      filler.className = 'day-cell empty';
+      monthGrid.appendChild(filler);
+    }
+
+    for (let day = 1; day <= daysInMonth; day += 1) {
+      const date = new Date(group.year, group.month - 1, day);
+      const key = formatDateKey(date);
+      const cell = document.createElement('button');
+      cell.type = 'button';
+      cell.className = 'day-cell';
+      cell.dataset.dateKey = key;
+      cell.innerHTML = `<div class="date-number">${day}</div>`;
+
+      if (calendarState.scheduleMap.has(key)) {
+        const scheduleMeta = calendarState.scheduleMap.get(key);
+        const eventTag = document.createElement('div');
+        eventTag.className = `event-tag event-tag-${scheduleMeta.eventType}`;
+        eventTag.textContent = getEventLabel(scheduleMeta.eventType);
+        cell.appendChild(eventTag);
+        cell.classList.add('event', `event-${scheduleMeta.eventType}`);
+        cell.addEventListener('click', () => showScheduleDetail(key));
+        if (calendarState.selectedDateKey === key) {
+          cell.classList.add('selected');
+        }
+      } else {
+        cell.classList.add('no-event');
+        cell.disabled = true;
+      }
+
+      monthGrid.appendChild(cell);
+    }
+
+    monthBlock.appendChild(monthGrid);
+    calendarContainer.appendChild(monthBlock);
+  });
+}
+
+function getEventTypeForColumn(data, index) {
+  const rows = Array.isArray(data.rows) ? data.rows : [];
+  const categories = [
+    { type: 'science', patterns: ['科學體驗營', '科學營'] },
+    { type: 'friends', patterns: ['朋友日'] },
+    { type: 'character', patterns: ['兒童品格園', '品格園'] },
+    { type: 'gathering', patterns: ['全召會集中主日聚會'] }
+  ];
+
+  for (const category of categories) {
+    const found = rows.some(row => {
+      const cell = row.cells && row.cells[index];
+      return cell && cell.text && category.patterns.some(pattern => cell.text.includes(pattern));
+    });
+    if (found) {
+      return category.type;
+    }
+  }
+
+  return 'default';
+}
+
+function getEventLabel(type) {
+  switch (type) {
+    case 'science':
+      return '科學營';
+    case 'friends':
+      return '朋友日';
+    case 'gathering':
+      return '集中主日';
+    case 'character':
+      return '品格園';
+    default:
+      return '兒童主日';
+  }
+}
+
+function showScheduleDetail(dateKey) {
+  const detailPanel = document.getElementById('calendar-detail');
+  const scheduleEntry = calendarState.scheduleMap.get(dateKey);
+
+  if (!scheduleEntry || !calendarState.data) {
+    detailPanel.innerHTML = '<div class="detail-empty">請點選日曆中的活動查看詳情。</div>';
+    document.getElementById('calendar-modal-overlay').classList.remove('hidden');
+    return;
+  }
+
+  calendarState.selectedDateKey = dateKey;
+  document.querySelectorAll('.day-cell.event').forEach((cell) => {
+    cell.classList.toggle('selected', cell.dataset.dateKey === dateKey);
+  });
+
+  const date = scheduleEntry.date;
+  const index = scheduleEntry.index;
+  const dateText = formatReadableDate(date);
+  const eventLabel = getEventLabel(scheduleEntry.eventType);
+  const rows = Array.isArray(calendarState.data.rows) ? calendarState.data.rows : [];
+  const preSchoolServants = findRow(rows, row => /學齡前.*服事者/.test(row.group));
+  const schoolAgeServants = findRow(rows, row => /學齡(?!前).*服事者/.test(row.group));
+  const preSchoolContent = findRow(rows, row => /學齡前.*課程/.test(row.group) || /學齡前.*詩歌/.test(row.group));
+  const schoolAgeContent = findRow(rows, row => /^(?!.*前).*學齡.*課程/.test(row.group));
+
+  const sections = [
+    {
+      title: '學齡前服事者',
+      text: getCellText(preSchoolServants, index)
+    },
+    {
+      title: '學齡服事者',
+      text: getCellText(schoolAgeServants, index)
+    },
+    {
+      title: '學齡前課程 / 詩歌',
+      text: getCellText(preSchoolContent, index)
+    },
+    {
+      title: '學齡課程 / 詩歌',
+      text: getCellText(schoolAgeContent, index)
+    }
+  ];
+
+  detailPanel.innerHTML = `
+    <div class="detail-header">${dateText} - ${eventLabel} 詳情</div>
+    ${sections.map(section => `
+      <section class="detail-section">
+        <h3>${section.title}</h3>
+        <div class="detail-item">${section.text || '尚無資料'}</div>
+      </section>
+    `).join('')}
+  `;
+
+  document.getElementById('calendar-modal-overlay').classList.remove('hidden');
+  detailPanel.classList.remove('hidden');
+}
+
+function getVisibleColumnInfos(data) {
+  const allColumns = Array.isArray(data.columns) ? data.columns : [];
+
+  return allColumns.map((date, index) => ({ date, index }));
+}
+
+function applyFilterToColumns(visibleColumnInfos, data, filterType, monthFilter, ageFilter) {
+  const hasActiveFilter = filterType !== 'all' || monthFilter !== 'all' || ageFilter !== 'all';
+  const allInfos = visibleColumnInfos.map(info => ({
+    ...info,
+    jsDate: parseTaiwaneseDate(info.date)
+  }));
+
+  let baseInfos = allInfos;
+  if (!hasActiveFilter) {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    const upcomingInfos = allInfos.filter(info => info.jsDate >= today);
+    if (upcomingInfos.length === 0) {
+      baseInfos = allInfos;
+    } else {
+      const firstUpcomingDate = upcomingInfos[0].jsDate;
+      const weekStart = new Date(firstUpcomingDate);
+      const day = weekStart.getDay();
+      weekStart.setDate(weekStart.getDate() - day);
+
+      baseInfos = upcomingInfos.filter(info => info.jsDate >= weekStart);
+    }
+  }
+
+  return baseInfos.filter(info => {
+    // Event type filter
+    if (filterType && filterType !== 'all') {
+      if (getEventTypeForColumn(data, info.index) !== filterType) {
+        return false;
+      }
+    }
+
+    // Month filter
+    if (monthFilter && monthFilter !== 'all') {
+      const date = parseTaiwaneseDate(info.date);
+      const month = date.getMonth() + 1;
+      if (month !== parseInt(monthFilter, 10)) {
+        return false;
+      }
+    }
+
+    // Age filter
+    if (ageFilter && ageFilter !== 'all') {
+      const rows = Array.isArray(data.rows) ? data.rows : [];
+      let hasContent = false;
+
+      if (ageFilter === 'preschool') {
+        hasContent = rows.some(row =>
+          (/(學齡前.*服事者|學齡前.*(?:課程|詩歌))/).test(row.group) &&
+          getCellText(row, info.index)
+        );
+      } else if (ageFilter === 'school') {
+        hasContent = rows.some(row =>
+          (/^(?!.*前).*學齡.*(?:服事者|課程|詩歌)/).test(row.group) &&
+          getCellText(row, info.index)
+        );
+      }
+
+      if (!hasContent) {
+        return false;
+      }
+    }
+
+    return true;
+  }).map(info => ({ date: info.date, index: info.index }));
+}
+
+async function loadSchedule() {
+  try {
+    let response = await fetch('/api/schedule', { cache: 'no-store' });
+    
+    if (!response.ok) {
+      throw new Error(`讀取失敗：${response.status}`);
+    }
+
+    const data = await response.json();
+    calendarState.data = data;
+    calendarState.selectedDateKey = null;
+    calendarState.filterType = calendarState.filterType || 'all';
+    calendarState.monthFilter = calendarState.monthFilter || 'all';
+    calendarState.ageFilter = calendarState.ageFilter || 'all';
+
+    document.getElementById('page-title').textContent = data.title || '課程表';
+
+    const notesElement = document.getElementById('page-notes');
+    notesElement.innerHTML = Array.isArray(data.notes)
+      ? data.notes.map(note => `<div>${note}</div>`).join('')
+      : '';
+
+    const versionElement = document.getElementById('version-info');
+    if (data.version && data.lastUpdated) {
+      versionElement.textContent = `版本: ${data.version} | 最後更新: ${new Date(data.lastUpdated).toLocaleString('zh-TW')}`;
+    } else {
+      versionElement.textContent = '';
+    }
+
+    const visibleColumnInfos = applyFilterToColumns(getVisibleColumnInfos(data), data, calendarState.filterType, calendarState.monthFilter, calendarState.ageFilter);
+    renderView(visibleColumnInfos, data);
+  } catch (error) {
+    console.error(error);
+    document.getElementById('week-view-container').innerHTML = document.getElementById('calendar-container').innerHTML =
+      `<div style="padding:16px;color:red;">資料載入失敗，請重新載入。</div>`;
+  }
+}
+
+document.getElementById('reload-btn').addEventListener('click', loadSchedule);
+document.getElementById('view-mode-select').addEventListener('change', (event) => {
+  calendarState.mode = event.target.value;
+  if (calendarState.data) {
+    const visibleColumnInfos = applyFilterToColumns(getVisibleColumnInfos(calendarState.data), calendarState.data, calendarState.filterType, calendarState.monthFilter, calendarState.ageFilter);
+    renderView(visibleColumnInfos, calendarState.data);
+  }
+});
+
+document.getElementById('filter-select').addEventListener('change', (event) => {
+  calendarState.filterType = event.target.value;
+  if (calendarState.data) {
+    const visibleColumnInfos = applyFilterToColumns(getVisibleColumnInfos(calendarState.data), calendarState.data, calendarState.filterType, calendarState.monthFilter, calendarState.ageFilter);
+    renderView(visibleColumnInfos, calendarState.data);
+  }
+});
+
+document.getElementById('month-select').addEventListener('change', (event) => {
+  calendarState.monthFilter = event.target.value;
+  if (calendarState.data) {
+    const visibleColumnInfos = applyFilterToColumns(getVisibleColumnInfos(calendarState.data), calendarState.data, calendarState.filterType, calendarState.monthFilter, calendarState.ageFilter);
+    renderView(visibleColumnInfos, calendarState.data);
+  }
+});
+
+// document.getElementById('age-select').addEventListener('change', (event) => {
+//   calendarState.ageFilter = event.target.value;
+//   if (calendarState.data) {
+//     const visibleColumnInfos = applyFilterToColumns(getVisibleColumnInfos(calendarState.data), calendarState.data, calendarState.filterType, calendarState.monthFilter, calendarState.ageFilter);
+//     renderView(visibleColumnInfos, calendarState.data);
+//   }
+// });
+
+document.getElementById('calendar-modal-close').addEventListener('click', () => {
+  document.getElementById('calendar-modal-overlay').classList.add('hidden');
+});
+
+document.getElementById('calendar-modal-overlay').addEventListener('click', (event) => {
+  if (event.target === event.currentTarget) {
+    event.currentTarget.classList.add('hidden');
+  }
+});
+
+// Toggle filters container
+document.getElementById('toggle-filters-btn').addEventListener('click', () => {
+  const filtersContainer = document.getElementById('filters-container');
+  filtersContainer.classList.toggle('hidden');
+});
+
+// Toggle notes
+document.getElementById('toggle-notes-btn').addEventListener('click', () => {
+  const notesElement = document.getElementById('page-notes');
+  notesElement.classList.toggle('hidden');
+});
+
+// Export visible columns to Excel
+function exportToExcel() {
+  if (!calendarState.data) {
+    alert('資料尚未載入，無法匯出。');
+    return;
+  }
+
+  const visibleColumnInfos = applyFilterToColumns(getVisibleColumnInfos(calendarState.data), calendarState.data, calendarState.filterType, calendarState.monthFilter, calendarState.ageFilter);
+  if (!visibleColumnInfos || visibleColumnInfos.length === 0) {
+    alert('目前沒有可匯出的欄位（篩選後無結果）。');
+    return;
+  }
+
+  const rows = Array.isArray(calendarState.data.rows) ? calendarState.data.rows : [];
+  const preSchoolServants = findRow(rows, row => /學齡前.*服事者/.test(row.group));
+  const schoolAgeServants = findRow(rows, row => /學齡(?!前).*服事者/.test(row.group));
+  const preSchoolContent = findRow(rows, row => /學齡前.*課程/.test(row.group) || /學齡前.*詩歌/.test(row.group));
+  const schoolAgeContent = findRow(rows, row => /^(?!.*前).*學齡.*課程/.test(row.group));
+
+  const aoa = [];
+  // 第一列：日期
+  aoa.push(visibleColumnInfos.map(info => formatReadableDate(parseTaiwaneseDate(info.date))));
+  // 服事者（放在上面）
+  aoa.push(visibleColumnInfos.map(info => sanitize(getCellText(preSchoolServants, info.index))));
+  aoa.push(visibleColumnInfos.map(info => sanitize(getCellText(schoolAgeServants, info.index))));
+  // 課程 / 詩歌（放在下面）
+  aoa.push(visibleColumnInfos.map(info => sanitize(getCellText(preSchoolContent, info.index))));
+  aoa.push(visibleColumnInfos.map(info => sanitize(getCellText(schoolAgeContent, info.index))));
+
+  function sanitize(html) {
+    if (!html) return '';
+    return html.replace(/<br\s*\/?/gi, '\n').replace(/<[^>]+>/g, '').trim();
+  }
+
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, '課程表');
+  const safeTitle = (calendarState.data.title || 'schedule').replace(/[^\w\u4e00-\u9fa5-]+/g, '_');
+  const filename = `${safeTitle}_${new Date().toISOString().slice(0,10)}.xlsx`;
+  XLSX.writeFile(wb, filename);
+}
+
+const exportBtn = document.getElementById('export-excel-btn');
+if (exportBtn) exportBtn.addEventListener('click', exportToExcel);
+
+// Generate A4 printable layout and export as PDF (or print)
+function printA4() {
+  if (!calendarState.data) {
+    alert('資料尚未載入，無法列印。');
+    return;
+  }
+
+  const visibleColumnInfos = applyFilterToColumns(getVisibleColumnInfos(calendarState.data), calendarState.data, calendarState.filterType, calendarState.monthFilter, calendarState.ageFilter);
+  if (!visibleColumnInfos || visibleColumnInfos.length === 0) {
+    alert('目前沒有可列印的欄位（篩選後無結果）。');
+    return;
+  }
+
+  const rows = Array.isArray(calendarState.data.rows) ? calendarState.data.rows : [];
+  const preSchoolServants = findRow(rows, row => /學齡前.*服事者/.test(row.group));
+  const schoolAgeServants = findRow(rows, row => /學齡(?!前).*服事者/.test(row.group));
+  const preSchoolContent = findRow(rows, row => /學齡前.*課程/.test(row.group) || /學齡前.*詩歌/.test(row.group));
+  const schoolAgeContent = findRow(rows, row => /^(?!.*前).*學齡.*課程/.test(row.group));
+
+  function escapeHtml(str) {
+    if (!str) return '';
+    const noBr = String(str).replace(/<br\s*\/?/gi, ' ');
+    const collapsed = noBr.replace(/\s+/g, ' ').trim();
+    return collapsed.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function getPlainText(row, index) {
+    if (!row || !Array.isArray(row.cells) || row.cells.length === 0) {
+      return '';
+    }
+    const cell = row.cells[index % row.cells.length];
+    return cell && cell.text ? String(cell.text).trim().replace(/\s+/g, ' ') : '';
+  }
+
+  function isNoServiceDate(dateStr) {
+    const start = parseTaiwaneseDate('115/07/12');
+    const end = parseTaiwaneseDate('115/08/16');
+    const current = parseTaiwaneseDate(dateStr);
+    return current >= start && current <= end;
+  }
+
+  function buildPrintChunks(columnInfos) {
+    const splitBeforeDates = Array.isArray(calendarState.data.splitAfterDates) ? calendarState.data.splitAfterDates : [];
+    const chunks = [];
+    let current = [];
+
+    columnInfos.forEach(info => {
+      if (splitBeforeDates.includes(info.date) && current.length) {
+        chunks.push(current);
+        current = [];
+      }
+      current.push(info);
+      if (current.length === 7) {
+        chunks.push(current);
+        current = [];
+      }
+    });
+
+    if (current.length) {
+      chunks.push(current);
+    }
+
+    return chunks;
+  }
+
+  function buildPageGroups(chunks) {
+    const groups = [];
+    let currentGroup = [];
+    chunks.forEach(chunk => {
+      currentGroup.push(chunk);
+      if (currentGroup.length === 4) {
+        groups.push(currentGroup);
+        currentGroup = [];
+      }
+    });
+    if (currentGroup.length) {
+      groups.push(currentGroup);
+    }
+    return groups;
+  }
+
+  const chunks = buildPrintChunks(visibleColumnInfos);
+  const pageGroups = buildPageGroups(chunks);
+  const container = document.createElement('div');
+  container.id = 'printable-a4';
+  const title = calendarState.data.title || '';
+  let contentHtml = '';
+
+  pageGroups.forEach((group, pageIndex) => {
+    const pageHeader = `<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:6px;"><div style="font-size:18px;font-weight:700;">${escapeHtml(title)}</div><div style="font-size:11px;color:#333;">第 ${pageIndex + 1} 頁 / 共 ${pageGroups.length} 頁</div></div>`;
+    let groupHtml = pageHeader;
+    group.forEach(chunk => {
+        groupHtml += '<div style="margin-bottom:10px;">';
+      groupHtml += '<table border="1" cellspacing="0" cellpadding="4" style="border-collapse:collapse;width:100%;font-size:10px;table-layout:fixed;border-color:#bbb;">';
+      groupHtml += '<thead><tr>' + chunk.map((info, idx) => `<th style="padding:6px 4px;text-align:center;font-size:10px;background:#333;color:#fff;border:1px solid #bbb;">${escapeHtml(formatReadableDate(parseTaiwaneseDate(info.date)))}</th>`).join('') + '</tr></thead>';
+      groupHtml += '<tbody>';
+      groupHtml += '<tr style="background:#f2f7fb;">' + chunk.map(info => {
+        const text = isNoServiceDate(info.date) ? '' : getPlainText(preSchoolServants, info.index);
+        const label = text ? '<strong style="display:block;margin-bottom:4px;font-size:9px;color:#0f4c81;">學齡前服事者</strong>' : '';
+        return `<td style="vertical-align:top;padding:5px 5px;min-height:42px;word-break:break-word;border:1px solid #ddd;">${label}${escapeHtml(text)}</td>`;
+      }).join('') + '</tr>';
+      groupHtml += '<tr style="background:#f2f7fb;">' + chunk.map(info => {
+        const text = isNoServiceDate(info.date) ? '' : getPlainText(schoolAgeServants, info.index);
+        const label = text ? '<strong style="display:block;margin-bottom:4px;font-size:9px;color:#0f4c81;">學齡服事者</strong>' : '';
+        return `<td style="vertical-align:top;padding:5px 5px;min-height:42px;word-break:break-word;border:1px solid #ddd;">${label}${escapeHtml(text)}</td>`;
+      }).join('') + '</tr>';
+      groupHtml += '<tr style="background:#fff6e6;">' + chunk.map(info => `<td style="vertical-align:top;padding:5px 5px;min-height:62px;word-break:break-word;border:1px solid #ddd;"><strong style="display:block;margin-bottom:4px;font-size:9px;color:#7f4f13;">學齡前課程 / 詩歌</strong>${escapeHtml(getPlainText(preSchoolContent, info.index))}</td>`).join('') + '</tr>';
+      groupHtml += '<tr style="background:#fff6e6;">' + chunk.map(info => `<td style="vertical-align:top;padding:5px 5px;min-height:62px;word-break:break-word;border:1px solid #ddd;"><strong style="display:block;margin-bottom:4px;font-size:9px;color:#7f4f13;">學齡課程 / 詩歌</strong>${escapeHtml(getPlainText(schoolAgeContent, info.index))}</td>`).join('') + '</tr>';
+      groupHtml += '</tbody>';
+      groupHtml += '</table>';
+      groupHtml += '</div>';
+    });
+    contentHtml += `<div style="page-break-after:${pageIndex < pageGroups.length - 1 ? 'always' : 'auto'};">${groupHtml}</div>`;
+  });
+
+  container.innerHTML = contentHtml;
+  container.style.padding = '8px';
+  container.style.background = '#fff';
+  document.body.appendChild(container);
+
+  const filename = `${(calendarState.data.title || 'schedule').replace(/[^\w\u4e00-\u9fa5-]+/g,'_')}_A4.pdf`;
+
+  // Use html2pdf to export as A4 landscape PDF
+  const opt = {
+    margin: [4, 4, 4, 4],
+    filename,
+    image: { type: 'jpeg', quality: 0.98 },
+    html2canvas: { scale: 2, useCORS: true },
+    jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' }
+  };
+
+  html2pdf().set(opt).from(container).save().then(() => {
+    setTimeout(() => { if (container && container.parentNode) container.parentNode.removeChild(container); }, 500);
+  }).catch((err) => {
+    console.error(err);
+    alert('匯出失敗：' + err.message);
+    if (container && container.parentNode) container.parentNode.removeChild(container);
+  });
+}
+
+const printBtn = document.getElementById('print-a4-btn');
+if (printBtn) printBtn.addEventListener('click', printA4);
+
+loadSchedule();
