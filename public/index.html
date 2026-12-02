@@ -19,23 +19,26 @@
 <body>
     <div class="page">
         <header class="header">
-            <div style="display: flex;justify-content: space-around;">
-                <h1 id="page-title">載入中...</h1>
-                <p id="version-info" class="version-info" style="font-size: 10px;"></p>
+            <div class="header-top">
+                <div class="brand-mark" aria-hidden="true">✦</div>
+                <div class="header-copy">
+                    <p class="eyebrow">SUNDAY SCHOOL · WEEKLY SCHEDULE</p>
+                    <h1 id="page-title">載入中...</h1>
+                    <p class="header-subtitle">每一週的相聚與學習，從這裡開始。</p>
+                </div>
+                <p id="version-info" class="version-info"></p>
             </div>
             <div class="header-actions">
-                <button id="toggle-notes-btn" class="toggle-btn" type="button">📋 教材</button>
-                <a class="admin-link" href="./admin.html">⚙️ 後臺管理</a>
+                <button id="toggle-notes-btn" class="toggle-btn" type="button" aria-expanded="false" aria-controls="page-notes">📋 教材</button>
             </div>
             <div id="page-notes" class="notes hidden"></div>
         </header>
 
         <main class="content">
             <div class="toolbar-header">
-                <button id="reload-btn" style="width: 32%;color: white;">重新載入資料</button>
-                <button id="toggle-filters-btn" class="toggle-btn" type="button" style="width: 32%;">⚙️ 篩選條件</button>
-                <button id="print-a4-btn" style="width: 32%;color: white;background-color: rgb(55, 106, 8);">🖨️ 匯出
-                    PDF</button>
+                <button id="reload-btn" class="action-btn action-secondary" type="button">↻ <span>重新載入</span></button>
+                <button id="toggle-filters-btn" class="action-btn action-secondary" type="button" aria-expanded="false" aria-controls="filters-container">☷ <span>篩選條件</span></button>
+                <button id="print-a4-btn" class="action-btn action-primary" type="button">↓ <span>匯出 PDF</span></button>
             </div>
             <div id="filters-container" class="filters-container hidden">
                 <div class="toolbar">
@@ -59,6 +62,9 @@
                         <option value="1">1月</option>
                         <option value="2">2月</option>
                     </select>
+                    <select id="person-select" aria-label="服事者篩選">
+                        <option value="">服事者：全部</option>
+                    </select>
                     <!-- <select id="age-select">
                         <option value="all">年齡：全部</option>
                         <option value="preschool">學齡前</option>
@@ -78,8 +84,8 @@
                 <div id="week-view-container" class="hidden"></div>
             </div>
             <div id="calendar-modal-overlay" class="calendar-modal-overlay hidden">
-                <div class="calendar-modal">
-                    <button id="calendar-modal-close" class="calendar-modal-close" type="button">×</button>
+                <div class="calendar-modal" role="dialog" aria-modal="true" aria-label="課程詳情">
+                    <button id="calendar-modal-close" class="calendar-modal-close" type="button" aria-label="關閉課程詳情">×</button>
                     <div id="calendar-detail" class="calendar-detail"></div>
                 </div>
             </div>

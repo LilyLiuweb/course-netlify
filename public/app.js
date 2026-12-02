@@ -5,6 +5,7 @@
   mode: 'week',
   filterType: 'all',
   monthFilter: 'all',
+  personFilter: '',
   ageFilter: 'all'
 };
 
@@ -55,19 +56,25 @@ function renderWeekView(visibleColumnInfos, data) {
   weekInfos.forEach((info) => {
     const date = parseTaiwaneseDate(info.date);
     const key = formatDateKey(date);
-    const eventType = getEventTypeForColumn(data, info.index);
+    const eventMeta = getEventMetaForColumn(data, info.index);
     const card = document.createElement('article');
     card.className = 'week-day-card';
 
     const header = document.createElement('div');
     header.className = 'week-day-header';
-    header.innerHTML = `
-      <div>
-        <div class="week-day-title">${formatReadableDate(date)}</div>
-        <div class="week-day-label">${['日','一','二','三','四','五','六'][date.getDay()]}</div>
-      </div>
-      <div class="event-tag event-tag-${eventType}">${getEventLabel(eventType)}</div>
-    `;
+    const dateInfo = document.createElement('div');
+    const title = document.createElement('div');
+    title.className = 'week-day-title';
+    title.textContent = formatReadableDate(date);
+    const dayLabel = document.createElement('div');
+    dayLabel.className = 'week-day-label';
+    dayLabel.textContent = ['日','一','二','三','四','五','六'][date.getDay()];
+    dateInfo.append(title, dayLabel);
+    const eventTag = document.createElement('div');
+    eventTag.className = `event-tag event-tag-${eventMeta.id}`;
+    eventTag.textContent = eventMeta.name;
+    styleEventTag(eventTag, eventMeta);
+    header.append(dateInfo, eventTag);
     card.appendChild(header);
 
     const sections = [
@@ -151,7 +158,7 @@ function renderCalendar(visibleColumnInfos, data) {
     calendarState.scheduleMap.set(key, {
       index: info.index,
       date,
-      eventType: getEventTypeForColumn(data, info.index)
+      eventMeta: getEventMetaForColumn(data, info.index)
     });
   });
 
@@ -202,10 +209,13 @@ function renderCalendar(visibleColumnInfos, data) {
       if (calendarState.scheduleMap.has(key)) {
         const scheduleMeta = calendarState.scheduleMap.get(key);
         const eventTag = document.createElement('div');
-        eventTag.className = `event-tag event-tag-${scheduleMeta.eventType}`;
-        eventTag.textContent = getEventLabel(scheduleMeta.eventType);
+        eventTag.className = `event-tag event-tag-${scheduleMeta.eventMeta.id}`;
+        eventTag.textContent = scheduleMeta.eventMeta.name;
+        styleEventTag(eventTag, scheduleMeta.eventMeta);
         cell.appendChild(eventTag);
-        cell.classList.add('event', `event-${scheduleMeta.eventType}`);
+        cell.classList.add('event', `event-${scheduleMeta.eventMeta.id}`);
+        cell.style.backgroundColor = `${scheduleMeta.eventMeta.color}18`;
+        cell.style.borderColor = `${scheduleMeta.eventMeta.color}80`;
         cell.addEventListener('click', () => showScheduleDetail(key));
         if (calendarState.selectedDateKey === key) {
           cell.classList.add('selected');
@@ -223,13 +233,18 @@ function renderCalendar(visibleColumnInfos, data) {
   });
 }
 
-function getEventTypeForColumn(data, index) {
+function getEventMetaForColumn(data, index) {
+  const tags = Array.isArray(data.tags) ? data.tags : [];
+  const assignedId = data.eventTags?.[index];
+  const assignedTag = tags.find(tag => tag.id === assignedId);
+  if (assignedTag) return assignedTag;
+
   const rows = Array.isArray(data.rows) ? data.rows : [];
   const categories = [
-    { type: 'science', patterns: ['科學體驗營', '科學營'] },
-    { type: 'friends', patterns: ['朋友日'] },
-    { type: 'character', patterns: ['兒童品格園', '品格園'] },
-    { type: 'gathering', patterns: ['全召會集中主日聚會'] }
+    { id: 'science', patterns: ['科學體驗營', '科學營'] },
+    { id: 'friends', patterns: ['朋友日'] },
+    { id: 'character', patterns: ['兒童品格園', '品格園'] },
+    { id: 'gathering', patterns: ['全召會集中主日聚會'] }
   ];
 
   for (const category of categories) {
@@ -238,11 +253,24 @@ function getEventTypeForColumn(data, index) {
       return cell && cell.text && category.patterns.some(pattern => cell.text.includes(pattern));
     });
     if (found) {
-      return category.type;
+      return tags.find(tag => tag.id === category.id) || {
+        id: category.id,
+        name: getEventLabel(category.id),
+        color: '#3b82f6'
+      };
     }
   }
 
-  return 'default';
+  return tags.find(tag => tag.id === 'children') || { id: 'children', name: '主日兒童', color: '#3b82f6' };
+}
+
+function getEventTypeForColumn(data, index) {
+  return getEventMetaForColumn(data, index).id;
+}
+
+function styleEventTag(element, meta) {
+  element.style.backgroundColor = `${meta.color}2e`;
+  element.style.color = meta.color;
 }
 
 function getEventLabel(type) {
@@ -267,6 +295,7 @@ function showScheduleDetail(dateKey) {
   if (!scheduleEntry || !calendarState.data) {
     detailPanel.innerHTML = '<div class="detail-empty">請點選日曆中的活動查看詳情。</div>';
     document.getElementById('calendar-modal-overlay').classList.remove('hidden');
+    document.getElementById('calendar-modal-close').focus();
     return;
   }
 
@@ -278,7 +307,7 @@ function showScheduleDetail(dateKey) {
   const date = scheduleEntry.date;
   const index = scheduleEntry.index;
   const dateText = formatReadableDate(date);
-  const eventLabel = getEventLabel(scheduleEntry.eventType);
+  const eventLabel = scheduleEntry.eventMeta.name;
   const rows = Array.isArray(calendarState.data.rows) ? calendarState.data.rows : [];
   const preSchoolServants = findRow(rows, row => /學齡前.*服事者/.test(row.group));
   const schoolAgeServants = findRow(rows, row => /學齡(?!前).*服事者/.test(row.group));
@@ -305,7 +334,7 @@ function showScheduleDetail(dateKey) {
   ];
 
   detailPanel.innerHTML = `
-    <div class="detail-header">${dateText} - ${eventLabel} 詳情</div>
+    <div class="detail-header">${dateText} - ${escapeScheduleText(eventLabel)} 詳情</div>
     ${sections.map(section => `
       <section class="detail-section">
         <h3>${section.title}</h3>
@@ -316,6 +345,13 @@ function showScheduleDetail(dateKey) {
 
   document.getElementById('calendar-modal-overlay').classList.remove('hidden');
   detailPanel.classList.remove('hidden');
+  document.getElementById('calendar-modal-close').focus();
+}
+
+function escapeScheduleText(text) {
+  return String(text).replace(/[&<>"']/g, character => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[character]));
 }
 
 function getVisibleColumnInfos(data) {
@@ -324,8 +360,36 @@ function getVisibleColumnInfos(data) {
   return allColumns.map((date, index) => ({ date, index }));
 }
 
-function applyFilterToColumns(visibleColumnInfos, data, filterType, monthFilter, ageFilter) {
-  const hasActiveFilter = filterType !== 'all' || monthFilter !== 'all' || ageFilter !== 'all';
+function parseServingPeople(text) {
+  return String(text || '').split(/\r?\n/).flatMap(line => {
+    const trimmed = line.trim();
+    if (!trimmed) return [];
+    const slashIndex = trimmed.lastIndexOf('/');
+    const names = (slashIndex === -1 ? trimmed : trimmed.slice(slashIndex + 1)).trim();
+    return names.split(/[、,，]/).map(name => name.trim()).filter(Boolean);
+  });
+}
+
+function getRosterPeople(data) {
+  const groups = data.rosterGroups || {};
+  const people = new Set();
+  for (const role of ['preschool', 'school']) {
+    for (const group of groups[role] || []) {
+      parseServingPeople(typeof group === 'string' ? group : group.text).forEach(name => people.add(name));
+    }
+  }
+  return Array.from(people).sort((left, right) => left.localeCompare(right, 'zh-TW'));
+}
+
+function getColumnServingPeople(data, index) {
+  const rows = Array.isArray(data.rows) ? data.rows : [];
+  return rows
+    .filter(row => /(學齡前.*服事者|學齡(?!前).*服事者)/.test(row.group))
+    .flatMap(row => parseServingPeople(row.cells?.[index]?.text));
+}
+
+function applyFilterToColumns(visibleColumnInfos, data, filterType, monthFilter, ageFilter, personFilter) {
+  const hasActiveFilter = filterType !== 'all' || monthFilter !== 'all' || ageFilter !== 'all' || Boolean(personFilter);
   const allInfos = visibleColumnInfos.map(info => ({
     ...info,
     jsDate: parseTaiwaneseDate(info.date)
@@ -388,6 +452,10 @@ function applyFilterToColumns(visibleColumnInfos, data, filterType, monthFilter,
       }
     }
 
+    if (personFilter && !getColumnServingPeople(data, info.index).includes(personFilter)) {
+      return false;
+    }
+
     return true;
   }).map(info => ({ date: info.date, index: info.index }));
 }
@@ -406,8 +474,24 @@ async function loadSchedule() {
     calendarState.filterType = calendarState.filterType || 'all';
     calendarState.monthFilter = calendarState.monthFilter || 'all';
     calendarState.ageFilter = calendarState.ageFilter || 'all';
+    const people = getRosterPeople(data);
+    const personSelect = document.getElementById('person-select');
+    personSelect.replaceChildren(new Option('服事者：全部', ''));
+    for (const person of people) {
+      personSelect.add(new Option(`服事者：${person}`, person));
+    }
+    calendarState.personFilter = people.includes(calendarState.personFilter) ? calendarState.personFilter : '';
+    personSelect.value = calendarState.personFilter;
+    const filterSelect = document.getElementById('filter-select');
+    const selectedFilter = calendarState.filterType;
+    filterSelect.replaceChildren(new Option('活動：全部', 'all'));
+    for (const tag of data.tags || []) {
+      filterSelect.add(new Option(tag.name, tag.id));
+    }
+    calendarState.filterType = (data.tags || []).some(tag => tag.id === selectedFilter) ? selectedFilter : 'all';
+    filterSelect.value = calendarState.filterType;
 
-    document.getElementById('page-title').textContent = data.title || '課程表';
+    document.getElementById('page-title').textContent = data.title;
 
     const notesElement = document.getElementById('page-notes');
     notesElement.innerHTML = Array.isArray(data.notes)
@@ -421,7 +505,7 @@ async function loadSchedule() {
       versionElement.textContent = '';
     }
 
-    const visibleColumnInfos = applyFilterToColumns(getVisibleColumnInfos(data), data, calendarState.filterType, calendarState.monthFilter, calendarState.ageFilter);
+    const visibleColumnInfos = applyFilterToColumns(getVisibleColumnInfos(data), data, calendarState.filterType, calendarState.monthFilter, calendarState.ageFilter, calendarState.personFilter);
     renderView(visibleColumnInfos, data);
   } catch (error) {
     console.error(error);
@@ -434,7 +518,7 @@ document.getElementById('reload-btn').addEventListener('click', loadSchedule);
 document.getElementById('view-mode-select').addEventListener('change', (event) => {
   calendarState.mode = event.target.value;
   if (calendarState.data) {
-    const visibleColumnInfos = applyFilterToColumns(getVisibleColumnInfos(calendarState.data), calendarState.data, calendarState.filterType, calendarState.monthFilter, calendarState.ageFilter);
+    const visibleColumnInfos = applyFilterToColumns(getVisibleColumnInfos(calendarState.data), calendarState.data, calendarState.filterType, calendarState.monthFilter, calendarState.ageFilter, calendarState.personFilter);
     renderView(visibleColumnInfos, calendarState.data);
   }
 });
@@ -442,7 +526,7 @@ document.getElementById('view-mode-select').addEventListener('change', (event) =
 document.getElementById('filter-select').addEventListener('change', (event) => {
   calendarState.filterType = event.target.value;
   if (calendarState.data) {
-    const visibleColumnInfos = applyFilterToColumns(getVisibleColumnInfos(calendarState.data), calendarState.data, calendarState.filterType, calendarState.monthFilter, calendarState.ageFilter);
+    const visibleColumnInfos = applyFilterToColumns(getVisibleColumnInfos(calendarState.data), calendarState.data, calendarState.filterType, calendarState.monthFilter, calendarState.ageFilter, calendarState.personFilter);
     renderView(visibleColumnInfos, calendarState.data);
   }
 });
@@ -450,7 +534,15 @@ document.getElementById('filter-select').addEventListener('change', (event) => {
 document.getElementById('month-select').addEventListener('change', (event) => {
   calendarState.monthFilter = event.target.value;
   if (calendarState.data) {
-    const visibleColumnInfos = applyFilterToColumns(getVisibleColumnInfos(calendarState.data), calendarState.data, calendarState.filterType, calendarState.monthFilter, calendarState.ageFilter);
+    const visibleColumnInfos = applyFilterToColumns(getVisibleColumnInfos(calendarState.data), calendarState.data, calendarState.filterType, calendarState.monthFilter, calendarState.ageFilter, calendarState.personFilter);
+    renderView(visibleColumnInfos, calendarState.data);
+  }
+});
+
+document.getElementById('person-select').addEventListener('change', (event) => {
+  calendarState.personFilter = event.target.value;
+  if (calendarState.data) {
+    const visibleColumnInfos = applyFilterToColumns(getVisibleColumnInfos(calendarState.data), calendarState.data, calendarState.filterType, calendarState.monthFilter, calendarState.ageFilter, calendarState.personFilter);
     renderView(visibleColumnInfos, calendarState.data);
   }
 });
@@ -463,26 +555,38 @@ document.getElementById('month-select').addEventListener('change', (event) => {
 //   }
 // });
 
-document.getElementById('calendar-modal-close').addEventListener('click', () => {
+function closeCalendarModal() {
   document.getElementById('calendar-modal-overlay').classList.add('hidden');
-});
+  const selectedCell = document.querySelector('.day-cell.selected');
+  if (selectedCell) selectedCell.focus();
+}
+
+document.getElementById('calendar-modal-close').addEventListener('click', closeCalendarModal);
 
 document.getElementById('calendar-modal-overlay').addEventListener('click', (event) => {
   if (event.target === event.currentTarget) {
-    event.currentTarget.classList.add('hidden');
+    closeCalendarModal();
+  }
+});
+
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !document.getElementById('calendar-modal-overlay').classList.contains('hidden')) {
+    closeCalendarModal();
   }
 });
 
 // Toggle filters container
 document.getElementById('toggle-filters-btn').addEventListener('click', () => {
   const filtersContainer = document.getElementById('filters-container');
-  filtersContainer.classList.toggle('hidden');
+  const isExpanded = filtersContainer.classList.toggle('hidden') === false;
+  document.getElementById('toggle-filters-btn').setAttribute('aria-expanded', String(isExpanded));
 });
 
 // Toggle notes
 document.getElementById('toggle-notes-btn').addEventListener('click', () => {
   const notesElement = document.getElementById('page-notes');
-  notesElement.classList.toggle('hidden');
+  const isExpanded = notesElement.classList.toggle('hidden') === false;
+  document.getElementById('toggle-notes-btn').setAttribute('aria-expanded', String(isExpanded));
 });
 
 // Export visible columns to Excel
@@ -492,7 +596,7 @@ function exportToExcel() {
     return;
   }
 
-  const visibleColumnInfos = applyFilterToColumns(getVisibleColumnInfos(calendarState.data), calendarState.data, calendarState.filterType, calendarState.monthFilter, calendarState.ageFilter);
+  const visibleColumnInfos = applyFilterToColumns(getVisibleColumnInfos(calendarState.data), calendarState.data, calendarState.filterType, calendarState.monthFilter, calendarState.ageFilter, calendarState.personFilter);
   if (!visibleColumnInfos || visibleColumnInfos.length === 0) {
     alert('目前沒有可匯出的欄位（篩選後無結果）。');
     return;
@@ -537,7 +641,7 @@ function printA4() {
     return;
   }
 
-  const visibleColumnInfos = applyFilterToColumns(getVisibleColumnInfos(calendarState.data), calendarState.data, calendarState.filterType, calendarState.monthFilter, calendarState.ageFilter);
+  const visibleColumnInfos = applyFilterToColumns(getVisibleColumnInfos(calendarState.data), calendarState.data, calendarState.filterType, calendarState.monthFilter, calendarState.ageFilter, calendarState.personFilter);
   if (!visibleColumnInfos || visibleColumnInfos.length === 0) {
     alert('目前沒有可列印的欄位（篩選後無結果）。');
     return;

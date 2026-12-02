@@ -1,1 +1,148 @@
-<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>課程表管理</title><link rel="stylesheet" href="admin.css"><style>textarea{font:inherit;width:100%;min-height:85px;border:1px solid #dce4ee;border-radius:8px;padding:10px} .tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.tools input{flex:1;min-width:150px}td{white-space:pre-wrap;overflow-wrap:anywhere;min-width:130px}td:first-child{min-width:110px}button:disabled{opacity:.45} .status-pill{white-space:normal}</style><body><main class="admin-shell"><header class="admin-header"><div><a class="back-link" href="./">← 回課程表</a><p class="eyebrow">SCHEDULE MANAGEMENT</p><h1>兒童主日課程表管理</h1><p class="subtitle">直接維護每週課程及服事人位，完成後儲存至雲端。</p></div><div id="status" class="status-pill">載入中</div></header><p id="notice" role="status"></p><section class="panel"><h2>新增／修改日期</h2><form id="editor" class="form-grid"><label class="wide-field">日期<input type="date" id="date" required></label><label>學齡前服事者<textarea id="c0"></textarea></label><label>學齡服事者<textarea id="c1"></textarea></label><label>學齡前課程／詩歌<textarea id="c2"></textarea></label><label>學齡課程／詩歌<textarea id="c3"></textarea></label><div class="form-actions wide-field"><button class="button primary" type="submit">套用至草稿</button><button class="button secondary" type="button" id="cancel">清空表單</button></div></form></section><section class="panel"><h2>課程清單</h2><div class="tools"><input id="search" placeholder="搜尋日期、課程、服事人位"><input id="month" type="month" aria-label="月份"><button class="button secondary" id="clear">清除篩選</button><button class="button secondary" id="backup">下載 JSON 備份</button></div><div class="table-wrap"><table><thead><tr><th>日期</th><th>學齡前服事者</th><th>學齡服事者</th><th>學齡前課程／詩歌</th><th>學齡課程／詩歌</th><th>操作</th></tr></thead><tbody id="rows"></tbody></table></div></section><section class="panel"><h2>儲存至雲端</h2><p>草稿尚未公開，儲存成功後前台重新載入即可同步。</p><label>管理密碼<input id="password" type="password" autocomplete="current-password"></label><div class="tools" style="margin-top:12px"><button id="save" class="button primary" disabled>儲存整張課程表</button><button id="reload" class="button secondary">重新載入雲端資料</button></div></section></main><script src="admin.js"></script></body></html>
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>課程表管理</title>
+  <link rel="stylesheet" href="admin.css">
+</head>
+<body>
+  <main class="admin-shell">
+    <section id="login-panel" class="panel login-panel" aria-labelledby="login-heading">
+      <a class="back-link" href="./">← 回課程表</a>
+      <p class="eyebrow">SCHEDULE MANAGEMENT</p>
+      <h1 id="login-heading">後台登入</h1>
+      <p class="subtitle">管理者與服事者請輸入各自的密碼。</p>
+      <form id="login-form" class="login-form">
+        <label>登入密碼<input id="login-password" type="password" autocomplete="current-password" required></label>
+        <button class="button primary" type="submit">登入</button>
+      </form>
+      <p id="login-error" class="notice error" role="alert"></p>
+    </section>
+    <div id="admin-app" class="hidden">
+    <header class="admin-header">
+      <div>
+        <a class="back-link" href="./">← 回課程表</a>
+        <p class="eyebrow">SCHEDULE MANAGEMENT</p>
+        <h1>兒童主日課程表管理</h1>
+        <p class="subtitle">維護每週課程、活動標籤及服事輪替名單，完成後儲存至雲端。</p>
+      </div>
+      <div>
+        <span id="role-badge" class="status-pill"></span>
+        <span id="status" class="status-pill">載入中</span>
+      </div>
+      <button id="logout" class="button secondary" type="button">登出</button>
+    </header>
+    <p id="notice" class="notice" role="status"></p>
+
+    <div class="admin-layout">
+      <aside class="admin-sidebar">
+        <p class="sidebar-title">管理功能</p>
+        <nav id="sidebar-nav" class="sidebar-nav" aria-label="後台管理功能">
+          <button class="sidebar-link active" type="button" data-page="schedule-page" aria-controls="schedule-page" aria-current="page">
+            <span class="sidebar-icon" aria-hidden="true">01</span>
+            <span>課程表管理<small>課程清單與編輯</small></span>
+          </button>
+          <button class="sidebar-link" type="button" data-page="tags-page" aria-controls="tags-page">
+            <span class="sidebar-icon" aria-hidden="true">02</span>
+            <span>活動標籤管理<small>名稱與顏色</small></span>
+          </button>
+          <button class="sidebar-link" type="button" data-page="roster-page" aria-controls="roster-page">
+            <span class="sidebar-icon" aria-hidden="true">03</span>
+            <span>服事輪替名單管理<small>學齡前與學齡輪替組</small></span>
+          </button>
+        </nav>
+      </aside>
+
+      <div class="admin-content">
+        <section id="schedule-page" class="admin-page" aria-labelledby="schedule-heading">
+          <section class="panel">
+            <div class="section-heading">
+              <div>
+                <p class="eyebrow">WEEKLY SCHEDULE</p>
+                <h2 id="schedule-heading">課程清單</h2>
+              </div>
+              <button class="button primary" id="create-course" type="button">新增課程</button>
+            </div>
+            <div class="tools">
+              <input id="search" placeholder="搜尋日期、課程、服事人位" aria-label="搜尋課程">
+              <input id="month" type="month" aria-label="月份">
+              <button class="button secondary" id="clear" type="button">清除篩選</button>
+              <button class="button secondary" id="backup" type="button">下載 JSON 備份</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>日期</th><th>標籤</th><th>學齡前服事者</th><th>學齡服事者</th><th>學齡前課程／詩歌</th><th>學齡課程／詩歌</th><th>操作</th></tr></thead>
+                <tbody id="rows"></tbody>
+              </table>
+            </div>
+            <p class="table-scroll-hint" role="note">在手機上左右滑動，可查看完整課程表。</p>
+          </section>
+
+          <section class="panel editor-panel hidden" id="editor-panel" aria-labelledby="editor-heading">
+            <h2 id="editor-heading">新增／修改日期</h2>
+            <form id="editor" class="form-grid">
+              <label class="wide-field">日期<input type="date" id="date" required><span id="date-warning" class="field-warning hidden" role="status"></span></label>
+              <label>活動標籤<select id="tag-id"></select></label>
+              <label>學齡前服事輪替組<select id="preschool-rotation"></select></label>
+              <label>學齡服事輪替組<select id="school-rotation"></select></label>
+              <label>學齡前服事者<textarea id="c0"></textarea></label>
+              <label>學齡服事者<textarea id="c1"></textarea></label>
+              <label>學齡前課程／詩歌<textarea id="c2"></textarea></label>
+              <label>學齡課程／詩歌<textarea id="c3"></textarea></label>
+              <div class="form-actions wide-field">
+                <button class="button primary" type="submit">套用至草稿</button>
+                <button class="button secondary" type="button" id="cancel">取消</button>
+              </div>
+            </form>
+            <p class="panel-help">新增日期會依日期順序帶入下一組服事者；既有課程不會因輪替名單變更而改寫。過去日期僅能複製成新日期。</p>
+          </section>
+        </section>
+
+        <section id="tags-page" class="admin-page hidden" aria-labelledby="tags-heading">
+          <section class="panel">
+            <p class="eyebrow">EVENT TAGS</p>
+            <h2 id="tags-heading">活動標籤管理</h2>
+            <p class="panel-help">標籤名稱與顏色會顯示在前台課程表。已被課程使用的標籤不可刪除。</p>
+            <div id="tag-list" class="tag-list"></div>
+            <form id="new-tag" class="tag-create-form">
+              <label>新標籤名稱<input id="new-tag-name" maxlength="40" required></label>
+              <label>顏色<input id="new-tag-color" type="color" value="#3b82f6"></label>
+              <button class="button primary" type="submit">新增標籤</button>
+            </form>
+          </section>
+        </section>
+
+        <section id="roster-page" class="admin-page hidden" aria-labelledby="roster-heading">
+          <section class="panel">
+            <p class="eyebrow">SERVING ROTATION</p>
+            <h2 id="roster-heading">服事輪替名單管理</h2>
+            <p class="panel-help">每類服事固定七組，可分別編輯組名及服事者內容。新增課程時會偵測最近一筆課程所屬組別，預設帶入下一組。</p>
+            <div class="roster-management-grid">
+              <section class="roster-role">
+                <h3>學齡前服事者</h3>
+                <div id="preschool-groups" class="roster-group-list"></div>
+              </section>
+              <section class="roster-role">
+                <h3>學齡服事者</h3>
+                <div id="school-groups" class="roster-group-list"></div>
+              </section>
+            </div>
+          </section>
+        </section>
+
+        <section class="panel save-panel">
+          <h2>儲存至雲端</h2>
+          <p>草稿尚未公開，儲存成功後前台重新載入即可同步。</p>
+          <div class="tools save-actions">
+            <button id="save" class="button primary" type="button" disabled>儲存整張課程表</button>
+            <button id="reload" class="button secondary" type="button">重新載入雲端資料</button>
+          </div>
+        </section>
+      </div>
+    </div>
+    </div>
+  </main>
+  <script src="admin.js"></script>
+</body>
+</html>
