@@ -55,17 +55,23 @@ function markDirty() {
 }
 
 function status() {
-  $('status').textContent = !loaded ? '尚未連線' : busy ? '儲存中' : dirty ? '有未儲存變更' : '已同步雲端';
+  const testMode = currentRole === 'test';
+  $('status').textContent = !loaded ? '尚未連線' : busy ? '儲存中' : dirty ? '有未儲存變更' : testMode ? '已同步測試區' : '已同步雲端';
   $('save-draft').disabled = !loaded || !dirty || busy;
-  $('publish').disabled = !loaded || busy;
-  $('save-area-help').textContent = dirty
-    ? '目前有未儲存草稿變更。儲存草稿後前台仍不會更新。'
-    : '草稿未變更；發布後前台重新載入即可同步正式區。';
+  $('publish').disabled = !loaded || busy || testMode;
+  $('save-area-help').textContent = testMode
+    ? '測試資料與正式區完全隔離；此權限只會讀寫測試區，不能發布或修改正式課表。'
+    : dirty
+      ? '目前有未儲存草稿變更。儲存草稿後前台仍不會更新。'
+      : '草稿未變更；發布後前台重新載入即可同步正式區。';
 }
 
 function confirmDelete(subject, detail = '') {
   const warning = detail ? `\n${detail}` : '';
-  return window.confirm(`確定刪除「${subject}」嗎？${warning}\n刪除操作會等到儲存草稿並發布後，才會正式套用。`);
+  const effect = currentRole === 'test'
+    ? '變更只會儲存至測試區，不會影響正式課表。'
+    : '刪除操作會等到儲存草稿並發布後，才會正式套用。';
+  return window.confirm(`確定刪除「${subject}」嗎？${warning}\n${effect}`);
 }
 
 function inferTagId(cells) {
@@ -655,10 +661,14 @@ function postponeFrom(date) {
 
 function applyRole(role) {
   currentRole = role;
-  const isAdmin = role === 'admin';
-  $('role-badge').textContent = isAdmin ? '管理者' : '服事者';
+  const canManage = role === 'admin' || role === 'test';
+  const isTestMode = role === 'test';
+  $('role-badge').textContent = isTestMode ? '測試權限' : role === 'admin' ? '管理者' : '服事者';
+  $('save-draft').textContent = isTestMode ? '儲存測試資料' : '儲存草稿';
+  $('publish').classList.toggle('hidden', isTestMode);
+  $('reload').textContent = isTestMode ? '重新載入測試資料' : '重新載入雲端資料';
   document.querySelectorAll('[data-page="tags-page"], [data-page="roster-page"], [data-page="links-page"], [data-page="materials-page"]').forEach(button => {
-    button.classList.toggle('hidden', !isAdmin);
+    button.classList.toggle('hidden', !canManage);
   });
   document.querySelectorAll('.sidebar-link').forEach(link => {
     const active = link.dataset.page === 'schedule-page';
@@ -692,7 +702,7 @@ function showEditor() {
 
 async function load() {
   if (busy) return;
-  if (dirty && !confirm('捨棄未儲存草稿？')) return;
+  if (dirty && !confirm(currentRole === 'test' ? '捨棄未儲存測試資料？' : '捨棄未儲存草稿？')) return;
   try {
     const response = await fetch('/api/schedule', {
       cache: 'no-store',
@@ -740,7 +750,7 @@ async function load() {
     reset();
     initializeMonthFilter();
     render();
-    msg(`已載入 ${records.length} 筆資料`);
+    msg(currentRole === 'test' ? `已載入 ${records.length} 筆測試資料` : `已載入 ${records.length} 筆資料`);
   } catch (error) {
     msg(error.message);
     status();
@@ -924,6 +934,7 @@ async function saveCourse(action) {
   status();
   render();
   try {
+    const saveAction = currentRole === 'test' ? 'test' : action;
     const response = await fetch('/api/schedule', {
       method: 'PUT',
       headers: {
@@ -932,7 +943,7 @@ async function saveCourse(action) {
         'x-user-role': currentRole
       },
       body: JSON.stringify({
-        action,
+        action: saveAction,
         records,
         tags,
         courseLinks,
@@ -948,12 +959,14 @@ async function saveCourse(action) {
     revision = data.revision;
     draftRevision = data.draftRevision || data.revision;
     publishedRevision = data.publishedRevision || publishedRevision;
-    dirty = action === 'draft' ? false : false;
-    msg(action === 'publish'
-      ? '已發布至正式區，前台重新載入即可同步'
-      : '草稿儲存成功，正式區尚未更新');
+    dirty = false;
+    msg(saveAction === 'test'
+      ? '測試資料已儲存至隔離的測試區，正式區未受影響'
+      : action === 'publish'
+        ? '已發布至正式區，前台重新載入即可同步'
+        : '草稿儲存成功，正式區尚未更新');
   } catch (error) {
-    msg(`${error.message}；目前內容仍保留在草稿區。`);
+    msg(`${error.message}；目前內容仍保留在${currentRole === 'test' ? '測試' : '草稿'}區。`);
   } finally {
     busy = false;
     renderTagList();
@@ -984,7 +997,7 @@ $('login-form').onsubmit = async event => {
 };
 
 $('logout').onclick = () => {
-  if (dirty && !confirm('登出並捨棄未儲存草稿？')) return;
+  if (dirty && !confirm(currentRole === 'test' ? '登出並捨棄未儲存測試資料？' : '登出並捨棄未儲存草稿？')) return;
   credential = '';
   currentRole = null;
   dirty = false;

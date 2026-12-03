@@ -9,6 +9,16 @@ function configuredSecrets(){
  if(!admin||admin.length<16||!servant||servant.length<16||admin===servant)return null;
  return {admin,servant};
 }
+function configuredTestPassword(secrets){
+ const test=process.env.TEST_PASSWORD;
+ if(!test||test.length<16||test===secrets.admin||test===secrets.servant)return null;
+ return test;
+}
+function roleForPassword(password,secrets){
+ const role=['admin','servant'].find(name=>timingSafeEqual(digest(password),digest(secrets[name])));
+ const testPassword=configuredTestPassword(secrets);
+ return role??(testPassword&&timingSafeEqual(digest(password),digest(testPassword))?'test':null);
+}
 const defaultTags=[
  {id:'children',name:'主日兒童',color:'#3b82f6'},
  {id:'friends',name:'朋友日',color:'#eab308'},
@@ -132,20 +142,40 @@ function sameCells(left,right){
 }
 export default async function(req){
  try {
- const publicStore=getStore({name:'course-schedule',consistency:'strong'});
- const draftStore=getStore({name:'course-schedule-draft',consistency:'strong'});
- const publicEntry=await publicStore.getWithMetadata('schedule',{type:'json'});
+ if(req.method==='POST'){
+  const secrets=configuredSecrets();
+  if(!secrets)return json({error:'請設定不同且各至少16字元的 ADMIN_PASSWORD 與 SERVANT_PASSWORD'},503);
+  const role=roleForPassword(req.headers.get('x-admin-password')||'',secrets);
+  return role?json({role}):json({error:'密碼錯誤'},401);
+ }
+ if(req.method!=='GET'&&req.method!=='PUT')return json({error:'不支援此操作'},405);
+ const secrets=configuredSecrets();
+ let role=null;
+ if(req.method==='GET'){
+  if(secrets)role=roleForPassword(req.headers.get('x-admin-password')||'',secrets);
+ }else{
+  const requestedRole=req.headers.get('x-user-role');
+  if(!['admin','servant','test'].includes(requestedRole))return json({error:'請先登入'},401);
+  if(!secrets)return json({error:'請設定不同且各至少16字元的 ADMIN_PASSWORD 與 SERVANT_PASSWORD'},503);
+  role=roleForPassword(req.headers.get('x-admin-password')||'',secrets);
+  if(role!==requestedRole)return json({error:'密碼錯誤，請重新登入'},401);
+ }
+ const isTestRole=role==='test';
+ const testStore=isTestRole?getStore({name:'course-schedule-test',consistency:'strong'}):null;
+ const publicStore=isTestRole?null:getStore({name:'course-schedule',consistency:'strong'});
+ const draftStore=isTestRole?testStore:getStore({name:'course-schedule-draft',consistency:'strong'});
+ const publicEntry=isTestRole?null:await publicStore.getWithMetadata('schedule',{type:'json'});
  const draftEntry=await draftStore.getWithMetadata('schedule',{type:'json'});
  const publicData=publicEntry?.data??seed;
- const data=publicData;
+ const data=isTestRole?(draftEntry?.data??seed):publicData;
  const tags=Array.isArray(data.tags)?data.tags:defaultTags;
  const rosterGroups=normalizeRosterGroups(data.rosterGroups,data);
  const serviceAreas=normalizeServiceAreas(data.serviceAreas,data);
  const rotationIndices=servingRotations(data,rosterGroups);
  if(req.method==='GET'){
-  const password=req.headers.get('x-admin-password')||'';
-  const secrets=configuredSecrets();
-  const role=secrets&&(timingSafeEqual(digest(password),digest(secrets.admin))?'admin':timingSafeEqual(digest(password),digest(secrets.servant))?'servant':null);
+  if(isTestRole){
+   return json({...data,title:dynamicScheduleTitle(data.title),tags,rosterGroups,serviceAreas,courseLinks:courseLinksForData(data),materials:Array.isArray(data.materials)?data.materials:[],preschoolLessonAssignments:Array.isArray(data.preschoolLessonAssignments)?data.preschoolLessonAssignments:(data.columns||[]).map(()=>null),schoolLessonAssignments:Array.isArray(data.schoolLessonAssignments)?data.schoolLessonAssignments:(data.columns||[]).map(()=>null),lessonAssignments:Array.isArray(data.lessonAssignments)?data.lessonAssignments:(data.columns||[]).map(()=>null),servingRotations:rotationIndices,revision:draftEntry?.etag??null,draftRevision:draftEntry?.etag??null,publishedRevision:null});
+  }
   if(role&&draftEntry){
    const draft=draftEntry.data;
    const draftTags=Array.isArray(draft.tags)?draft.tags:tags;
@@ -156,25 +186,15 @@ export default async function(req){
   }
   return json({...data,title:dynamicScheduleTitle(data.title),tags,rosterGroups,serviceAreas,courseLinks:courseLinksForData(data),materials:Array.isArray(data.materials)?data.materials:[],preschoolLessonAssignments:Array.isArray(data.preschoolLessonAssignments)?data.preschoolLessonAssignments:(data.columns||[]).map(()=>null),schoolLessonAssignments:Array.isArray(data.schoolLessonAssignments)?data.schoolLessonAssignments:(data.columns||[]).map(()=>null),lessonAssignments:Array.isArray(data.lessonAssignments)?data.lessonAssignments:(data.columns||[]).map(()=>null),servingRotations:rotationIndices,revision:draftEntry?.etag??null,draftRevision:draftEntry?.etag??null,publishedRevision:publicEntry?.etag??null});
  }
- if(req.method==='POST'){
-  const secrets=configuredSecrets();
-  if(!secrets)return json({error:'請設定不同且各至少16字元的 ADMIN_PASSWORD 與 SERVANT_PASSWORD'},503);
-  const password=req.headers.get('x-admin-password')||'';
-  const role=timingSafeEqual(digest(password),digest(secrets.admin))?'admin'
-   :timingSafeEqual(digest(password),digest(secrets.servant))?'servant':null;
-  return role?json({role}):json({error:'密碼錯誤'},401);
- }
- if(req.method!=='PUT')return json({error:'不支援此操作'},405);
- const role=req.headers.get('x-user-role');
- if(role!=='admin'&&role!=='servant')return json({error:'請先登入'},401);
- const secrets=configuredSecrets();
- if(!secrets)return json({error:'請設定不同且各至少16字元的 ADMIN_PASSWORD 與 SERVANT_PASSWORD'},503);
- if(!timingSafeEqual(digest(req.headers.get('x-admin-password')||''),digest(secrets[role])))return json({error:'密碼錯誤，請重新登入'},401);
  const raw=await req.text(); if(raw.length>500000)return json({error:'資料太大'},413);
  const body=JSON.parse(raw);
- const action=body.action==='draft'?'draft':'publish';
+ const action=isTestRole?'test':body.action==='draft'?'draft':'publish';
+ if(isTestRole&&body.action!=='test')return json({error:'測試權限僅可儲存至測試區，不能儲存草稿或發布正式區'},403);
+ if(!isTestRole&&body.action==='test')return json({error:'測試資料只能由測試權限儲存'},403);
  const {records}=body;
- if(action==='draft'){
+ if(action==='test'){
+  if(body.revision!==(draftEntry?.etag??null))return json({error:'測試資料已被其他人更新，請重新載入'},409);
+ }else if(action==='draft'){
   if(body.revision!==(draftEntry?.etag??null))return json({error:'草稿已被其他人更新，請重新載入草稿'},409);
  }else{
   if(body.revision!==(draftEntry?.etag??null))return json({error:'草稿已變更，請先儲存草稿再發布'},409);
@@ -228,6 +248,11 @@ export default async function(req){
  const sortedServiceAreas=normalizeServiceAreas(nextServiceAreas,data).map(area=>({id:area.id,name:area.name}));
  const next={...data,tags:nextTags,rosterGroups:nextRosterGroups,serviceAreas:sortedServiceAreas,courseLinks:nextCourseLinks,materials:nextMaterials,preschoolLessonAssignments:records.map(record=>record.preschoolMaterialId??record.materialId??null),schoolLessonAssignments:records.map(record=>record.schoolMaterialId??null),lessonAssignments:records.map(record=>record.preschoolMaterialId??record.schoolMaterialId??record.materialId??null),eventTags:records.map(record=>record.tagId??null),servingRotations:records.map(record=>record.rotationGroups??inferredRotationForCells(record.cells,nextRosterGroups)),columns:records.map(r=>`${Number(r.date.slice(0,4))-1911}/${r.date.slice(5).replace('-','/')}`),rows:data.rows.map((r,i)=>({...r,cells:records.map(a=>a.cells[i])})),lastUpdated:new Date().toISOString()};
  delete next.revision;
+ if(action==='test'){
+  const result=await testStore.setJSON('schedule',next,draftEntry?{onlyIfMatch:draftEntry.etag}:{onlyIfNew:true});
+  if(!result.modified)return json({error:'測試資料已被其他人更新，請重新載入'},409);
+  return json({revision:result.etag,draftRevision:result.etag,publishedRevision:null,lastUpdated:next.lastUpdated});
+ }
  if(action==='draft'){
   const result=await draftStore.setJSON('schedule',next,draftEntry?{onlyIfMatch:draftEntry.etag}:{onlyIfNew:true});
   if(!result.modified)return json({error:'草稿已被其他人更新，請重新載入'},409);
