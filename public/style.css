@@ -602,12 +602,13 @@ button:disabled { cursor: not-allowed; opacity: .58; }
   body { padding: 0; background: #f5f7fb; }
   .page { width: 100%; min-height: 100vh; padding: 12px; border: 0; border-radius: 0; }
   .header { gap: 15px; padding: 18px 15px; border-radius: 18px; }
-  .header-top { align-items: flex-start; gap: 12px; }
+  .header-top { align-items: flex-start; flex-wrap: wrap; gap: 8px 12px; }
   .brand-mark { flex-basis: 46px; width: 46px; height: 46px; border-radius: 15px; font-size: 24px; }
+  .header-copy { flex: 1 1 calc(100% - 58px); }
   .header h1 { font-size: 24px; }
   .header-subtitle { font-size: 12px; }
   .eyebrow { font-size: 9px; letter-spacing: .12em; }
-  .version-info { position: absolute; top: 0; right: 0; max-width: 46%; margin: 0; font-size: 9px; }
+  .version-info { position: static; width: calc(100% - 58px); max-width: none; margin: -2px 0 0 58px; font-size: 9px; text-align: right; }
   .header-actions { gap: 8px; }
   .toggle-btn, .admin-link { min-height: 40px; padding: 8px 12px; font-size: 12px; }
   .toolbar-header { gap: 7px; }
