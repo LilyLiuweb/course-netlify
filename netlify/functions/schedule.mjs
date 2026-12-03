@@ -9,14 +9,14 @@ function configuredSecrets(){
  if(!admin||admin.length<16||!servant||servant.length<16||admin===servant)return null;
  return {admin,servant};
 }
-function configuredTestPassword(secrets){
+function configuredTestPassword(){
  const test=process.env.TEST_PASSWORD;
- if(!test||test.length<16||test===secrets.admin||test===secrets.servant)return null;
+ if(!test||test.length<16||test===process.env.ADMIN_PASSWORD||test===process.env.SERVANT_PASSWORD)return null;
  return test;
 }
 function roleForPassword(password,secrets){
- const role=['admin','servant'].find(name=>timingSafeEqual(digest(password),digest(secrets[name])));
- const testPassword=configuredTestPassword(secrets);
+ const role=secrets?['admin','servant'].find(name=>timingSafeEqual(digest(password),digest(secrets[name]))):null;
+ const testPassword=configuredTestPassword();
  return role??(testPassword&&timingSafeEqual(digest(password),digest(testPassword))?'test':null);
 }
 const defaultTags=[
@@ -145,7 +145,8 @@ export default async function(req){
  const isPreviewSite=process.env.SCHEDULE_ENV==='testing';
  if(req.method==='POST'){
   const secrets=configuredSecrets();
-  if(!secrets)return json({error:'請設定不同且各至少16字元的 ADMIN_PASSWORD 與 SERVANT_PASSWORD'},503);
+  if(!secrets&&!isPreviewSite)return json({error:'請設定不同且各至少16字元的 ADMIN_PASSWORD 與 SERVANT_PASSWORD'},503);
+  if(isPreviewSite&&!configuredTestPassword())return json({error:'測試站請設定至少16字元的 TEST_PASSWORD'},503);
   const role=roleForPassword(req.headers.get('x-admin-password')||'',secrets);
   if(isPreviewSite&&role&&role!=='test')return json({error:'測試站僅開放測試權限登入'},403);
   return role?json({role}):json({error:'密碼錯誤'},401);
@@ -154,11 +155,12 @@ export default async function(req){
  const secrets=configuredSecrets();
  let role=null;
  if(req.method==='GET'){
-  if(secrets)role=roleForPassword(req.headers.get('x-admin-password')||'',secrets);
+  role=roleForPassword(req.headers.get('x-admin-password')||'',secrets);
  }else{
   const requestedRole=req.headers.get('x-user-role');
   if(!['admin','servant','test'].includes(requestedRole))return json({error:'請先登入'},401);
-  if(!secrets)return json({error:'請設定不同且各至少16字元的 ADMIN_PASSWORD 與 SERVANT_PASSWORD'},503);
+  if(!secrets&&!isPreviewSite)return json({error:'請設定不同且各至少16字元的 ADMIN_PASSWORD 與 SERVANT_PASSWORD'},503);
+  if(isPreviewSite&&!configuredTestPassword())return json({error:'測試站請設定至少16字元的 TEST_PASSWORD'},503);
   role=roleForPassword(req.headers.get('x-admin-password')||'',secrets);
   if(role!==requestedRole)return json({error:'密碼錯誤，請重新登入'},401);
   if(isPreviewSite&&role!=='test')return json({error:'測試站僅允許測試權限儲存資料'},403);
