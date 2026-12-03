@@ -142,10 +142,12 @@ function sameCells(left,right){
 }
 export default async function(req){
  try {
+ const isPreviewSite=process.env.SCHEDULE_ENV==='testing';
  if(req.method==='POST'){
   const secrets=configuredSecrets();
   if(!secrets)return json({error:'請設定不同且各至少16字元的 ADMIN_PASSWORD 與 SERVANT_PASSWORD'},503);
   const role=roleForPassword(req.headers.get('x-admin-password')||'',secrets);
+  if(isPreviewSite&&role&&role!=='test')return json({error:'測試站僅開放測試權限登入'},403);
   return role?json({role}):json({error:'密碼錯誤'},401);
  }
  if(req.method!=='GET'&&req.method!=='PUT')return json({error:'不支援此操作'},405);
@@ -159,21 +161,23 @@ export default async function(req){
   if(!secrets)return json({error:'請設定不同且各至少16字元的 ADMIN_PASSWORD 與 SERVANT_PASSWORD'},503);
   role=roleForPassword(req.headers.get('x-admin-password')||'',secrets);
   if(role!==requestedRole)return json({error:'密碼錯誤，請重新登入'},401);
+  if(isPreviewSite&&role!=='test')return json({error:'測試站僅允許測試權限儲存資料'},403);
  }
  const isTestRole=role==='test';
- const testStore=isTestRole?getStore({name:'course-schedule-test',consistency:'strong'}):null;
- const publicStore=isTestRole?null:getStore({name:'course-schedule',consistency:'strong'});
- const draftStore=isTestRole?testStore:getStore({name:'course-schedule-draft',consistency:'strong'});
- const publicEntry=isTestRole?null:await publicStore.getWithMetadata('schedule',{type:'json'});
+ const usesTestStore=isTestRole||isPreviewSite;
+ const testStore=usesTestStore?getStore({name:'course-schedule-test',consistency:'strong'}):null;
+ const publicStore=usesTestStore?null:getStore({name:'course-schedule',consistency:'strong'});
+ const draftStore=usesTestStore?testStore:getStore({name:'course-schedule-draft',consistency:'strong'});
+ const publicEntry=usesTestStore?null:await publicStore.getWithMetadata('schedule',{type:'json'});
  const draftEntry=await draftStore.getWithMetadata('schedule',{type:'json'});
  const publicData=publicEntry?.data??seed;
- const data=isTestRole?(draftEntry?.data??seed):publicData;
+ const data=usesTestStore?(draftEntry?.data??seed):publicData;
  const tags=Array.isArray(data.tags)?data.tags:defaultTags;
  const rosterGroups=normalizeRosterGroups(data.rosterGroups,data);
  const serviceAreas=normalizeServiceAreas(data.serviceAreas,data);
  const rotationIndices=servingRotations(data,rosterGroups);
  if(req.method==='GET'){
-  if(isTestRole){
+  if(usesTestStore){
    return json({...data,title:dynamicScheduleTitle(data.title),tags,rosterGroups,serviceAreas,courseLinks:courseLinksForData(data),materials:Array.isArray(data.materials)?data.materials:[],preschoolLessonAssignments:Array.isArray(data.preschoolLessonAssignments)?data.preschoolLessonAssignments:(data.columns||[]).map(()=>null),schoolLessonAssignments:Array.isArray(data.schoolLessonAssignments)?data.schoolLessonAssignments:(data.columns||[]).map(()=>null),lessonAssignments:Array.isArray(data.lessonAssignments)?data.lessonAssignments:(data.columns||[]).map(()=>null),servingRotations:rotationIndices,revision:draftEntry?.etag??null,draftRevision:draftEntry?.etag??null,publishedRevision:null});
   }
   if(role&&draftEntry){
