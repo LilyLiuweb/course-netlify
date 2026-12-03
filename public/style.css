@@ -197,11 +197,19 @@ button { -webkit-tap-highlight-color: transparent; }
 .toolbar-header {
   display: flex;
   justify-content: flex-end;
-  gap: 10px;
+  gap: 12px;
   margin-bottom: 14px;
 }
 
-.action-btn { min-width: 140px; }
+.action-btn {
+  min-width: 156px;
+  min-height: 54px;
+  gap: 11px;
+  padding: 13px 19px;
+  border-radius: 14px;
+  font-size: 16px;
+  line-height: 1;
+}
 .action-secondary {
   border-color: #e4e9f2;
   background: #fff;
@@ -233,6 +241,31 @@ button { -webkit-tap-highlight-color: transparent; }
 }
 
 .toolbar > * { min-width: 160px; }
+.month-range-field {
+  display: flex;
+  min-width: 190px;
+  flex-direction: column;
+  gap: 4px;
+  color: #8491a4;
+  font-size: 11px;
+  font-weight: 700;
+}
+.month-range-field input {
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid #dfe5ef;
+  border-radius: 11px;
+  background: #fff;
+  color: #42526b;
+  font: inherit;
+  font-size: 14px;
+}
+.month-range-separator {
+  align-self: flex-end;
+  margin-bottom: 12px;
+  color: #8491a4;
+  font-size: 13px;
+}
 select {
   min-height: 44px;
   padding: 10px 38px 10px 13px;
@@ -325,6 +358,65 @@ select:focus-visible {
   line-height: 1.75;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.material-tag-row {
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 8px;
+  margin: 6px 0;
+  line-height: 1.55;
+  white-space: normal;
+}
+.material-tag {
+  display: inline-flex;
+  min-width: 58px;
+  min-height: 26px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: .02em;
+}
+.material-tag-story {
+  background: #fff0e8;
+  color: #b75b3f;
+  border: 1px solid #f5cbbb;
+}
+.material-tag-song {
+  background: #eef1ff;
+  color: #4667b8;
+  border: 1px solid #d9defa;
+}
+.material-tag-scripture {
+  background: #e9f7f0;
+  color: #23855f;
+  border: 1px solid #ccead9;
+}
+.material-tag-text {
+  min-width: 0;
+  width: 100%;
+  flex: 1;
+  padding-top: 2px;
+  overflow-wrap: anywhere;
+}
+
+.combined-age-person,
+.combined-age-fallback {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.combined-age-divider {
+  height: 1px;
+  margin: 10px 0 7px;
+  background: #e8edf5;
+}
+.combined-age-material {
+  min-width: 0;
 }
 
 .month-block {
@@ -502,7 +594,7 @@ button:disabled { cursor: not-allowed; opacity: .58; }
   .action-btn { min-width: 0; flex: 1 1 0; padding-inline: 10px; }
   .toolbar { justify-content: stretch; }
   .toolbar > * { min-width: min(100%, 190px); flex: 1 1 190px; }
-  .week-view-grid { grid-template-columns: 1fr; }
+  .week-view-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .table-wrapper { padding: 12px; }
 }
 
@@ -519,13 +611,24 @@ button:disabled { cursor: not-allowed; opacity: .58; }
   .header-actions { gap: 8px; }
   .toggle-btn, .admin-link { min-height: 40px; padding: 8px 12px; font-size: 12px; }
   .toolbar-header { gap: 7px; }
-  .action-btn { min-height: 43px; flex-direction: column; gap: 0; padding: 5px 3px; border-radius: 12px; font-size: 11px; }
+  .action-btn { min-height: 48px; flex-direction: column; gap: 2px; padding: 7px 3px; border-radius: 12px; font-size: 13px; }
   .action-btn > span { line-height: 1.2; }
-  .table-wrapper { padding: 9px; border-radius: 17px; }
-  .week-day-card { gap: 10px; padding: 14px; border-radius: 16px; }
+  .table-wrapper { padding: 6px; border-radius: 14px; }
+  .week-view-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .week-day-card { gap: 6px; min-width: 0; padding: 8px; border-radius: 12px; }
+  .week-day-header { padding-bottom: 5px; }
   .week-day-title { font-size: 16px; }
-  .week-day-section { padding: 11px; }
-  .week-day-text { font-size: 13px; }
+  .week-day-label { display: none; }
+  .event-tag { padding: 4px 7px; font-size: 12px; }
+  .week-day-section { padding: 6px 7px; border-radius: 9px; }
+  .week-day-section h3 { margin-bottom: 4px; font-size: 12px; }
+  .week-day-text { font-size: 12px; line-height: 1.45; }
+  .combined-age-divider { margin: 4px 0 3px; }
+  .combined-age-person,
+  .combined-age-fallback { line-height: 1.35; }
+  .material-tag-row { flex-direction: row; align-items: baseline; flex-wrap: nowrap; gap: 4px; margin: 3px 0; line-height: 1.35; }
+  .material-tag { min-height: 20px; min-width: 42px; padding: 2px 6px; font-size: 12px; }
+  .material-tag-text { flex: 1; min-width: 0; padding-top: 0; font-size: 12px; line-height: 1.45; }
   .month-block { padding: 11px; }
   .month-title { font-size: 17px; }
   .month-grid { gap: 4px; }

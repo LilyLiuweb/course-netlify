@@ -4,10 +4,20 @@
   data: null,
   mode: 'week',
   filterType: 'all',
-  monthFilter: 'all',
+  monthFilter: { from: '', to: '' },
   personFilter: '',
   ageFilter: 'all'
 };
+
+function taiwanCurrentMonth() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Taipei',
+    year: 'numeric',
+    month: '2-digit'
+  }).formatToParts(new Date());
+  const part = type => parts.find(item => item.type === type)?.value;
+  return `${part('year')}-${part('month')}`;
+}
 
 function parseTaiwaneseDate(dateStr) {
   const parts = dateStr.split('/');
@@ -78,10 +88,14 @@ function renderWeekView(visibleColumnInfos, data) {
     card.appendChild(header);
 
     const sections = [
-      { title: '學齡前服事者', text: getCellText(preSchoolServants, info.index) },
-      { title: '學齡服事者', text: getCellText(schoolAgeServants, info.index) },
-      { title: '學齡前課程 / 詩歌', text: getCellText(preSchoolContent, info.index) },
-      { title: '學齡課程 / 詩歌', text: getCellText(schoolAgeContent, info.index) }
+      {
+        title: '學齡前人位與教材',
+        text: getCombinedAgeText(data, info.index, 'preschool', preSchoolServants, preSchoolContent)
+      },
+      {
+        title: '學齡人位與教材',
+        text: getCombinedAgeText(data, info.index, 'school', schoolAgeServants, schoolAgeContent)
+      }
     ];
 
     sections.forEach(section => {
@@ -139,6 +153,54 @@ function getCellText(row, index) {
   const wrappedIndex = index % cells.length;
   const cell = cells[wrappedIndex];
   return cell && cell.text ? cell.text.trim().replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])).replace(/\n/g, '<br>') : '';
+}
+
+function getLessonMaterialText(data, index) {
+  const legacyId = data.lessonAssignments?.[index];
+  const material = data.materials?.find(item => item.id === legacyId);
+  if (!material) return '';
+  return [
+    ['story', '故事', material.story],
+    ['song', '詩歌', material.song],
+    ['scripture', '經節', material.scripture]
+  ].filter(([, , value]) => value).map(([kind, label, value]) =>
+    `<div class="material-tag-row"><span class="material-tag material-tag-${kind}">${label}</span><span class="material-tag-text">${escapeScheduleText(value)}</span></div>`
+  ).join('');
+}
+
+function getAgeLessonMaterialText(data, index, age) {
+  const assignments = age === 'preschool' ? data.preschoolLessonAssignments : data.schoolLessonAssignments;
+  let materialId = assignments?.[index];
+  if (!materialId) {
+    const legacyId = data.lessonAssignments?.[index];
+    const legacy = data.materials?.find(item => item.id === legacyId);
+    if (legacy && (legacy.age || 'preschool') === age) materialId = legacyId;
+  }
+  const material = data.materials?.find(item => item.id === materialId);
+  if (!material) return '';
+  return [
+    ['story', '故事', material.story],
+    ['song', '詩歌', material.song],
+    ['scripture', '經節', material.scripture]
+  ].filter(([, , value]) => value).map(([kind, label, value]) =>
+    `<div class="material-tag-row"><span class="material-tag material-tag-${kind}">${label}</span><span class="material-tag-text">${escapeScheduleText(value)}</span></div>`
+  ).join('');
+}
+
+function getCombinedAgeText(data, index, age, servants, content) {
+  const personText = getCellText(servants, index);
+  const materialText = getAgeLessonMaterialText(data, index, age);
+  const fallbackText = materialText ? '' : getCellText(content, index);
+  let html = '';
+  if (personText) {
+    html += `<div class="combined-age-person">${personText}</div>`;
+  }
+  if (materialText) {
+    html += `${personText ? '<div class="combined-age-divider"></div>' : ''}<div class="combined-age-material">${materialText}</div>`;
+  } else if (fallbackText) {
+    html += `${personText ? '<div class="combined-age-divider"></div>' : ''}<div class="combined-age-fallback">${fallbackText}</div>`;
+  }
+  return html;
 }
 
 function findRow(rows, matcher) {
@@ -316,20 +378,12 @@ function showScheduleDetail(dateKey) {
 
   const sections = [
     {
-      title: '學齡前服事者',
-      text: getCellText(preSchoolServants, index)
+      title: '學齡前人位與教材',
+      text: getCombinedAgeText(calendarState.data, index, 'preschool', preSchoolServants, preSchoolContent)
     },
     {
-      title: '學齡服事者',
-      text: getCellText(schoolAgeServants, index)
-    },
-    {
-      title: '學齡前課程 / 詩歌',
-      text: getCellText(preSchoolContent, index)
-    },
-    {
-      title: '學齡課程 / 詩歌',
-      text: getCellText(schoolAgeContent, index)
+      title: '學齡人位與教材',
+      text: getCombinedAgeText(calendarState.data, index, 'school', schoolAgeServants, schoolAgeContent)
     }
   ];
 
@@ -389,7 +443,9 @@ function getColumnServingPeople(data, index) {
 }
 
 function applyFilterToColumns(visibleColumnInfos, data, filterType, monthFilter, ageFilter, personFilter) {
-  const hasActiveFilter = filterType !== 'all' || monthFilter !== 'all' || ageFilter !== 'all' || Boolean(personFilter);
+  const monthFrom = monthFilter && typeof monthFilter === 'object' ? monthFilter.from : '';
+  const monthTo = monthFilter && typeof monthFilter === 'object' ? monthFilter.to : '';
+  const hasActiveFilter = filterType !== 'all' || Boolean(monthFrom) || Boolean(monthTo) || ageFilter !== 'all' || Boolean(personFilter);
   const allInfos = visibleColumnInfos.map(info => ({
     ...info,
     jsDate: parseTaiwaneseDate(info.date)
@@ -409,7 +465,13 @@ function applyFilterToColumns(visibleColumnInfos, data, filterType, monthFilter,
       const day = weekStart.getDay();
       weekStart.setDate(weekStart.getDate() - day);
 
-      baseInfos = upcomingInfos.filter(info => info.jsDate >= weekStart);
+      if (window.matchMedia('(max-width: 800px)').matches) {
+        const weekEnd = new Date(weekStart);
+        weekEnd.setDate(weekEnd.getDate() + 14);
+        baseInfos = upcomingInfos.filter(info => info.jsDate >= weekStart && info.jsDate < weekEnd);
+      } else {
+        baseInfos = upcomingInfos.filter(info => info.jsDate >= weekStart);
+      }
     }
   }
 
@@ -421,13 +483,12 @@ function applyFilterToColumns(visibleColumnInfos, data, filterType, monthFilter,
       }
     }
 
-    // Month filter
-    if (monthFilter && monthFilter !== 'all') {
+    // Year-month range filter
+    if (monthFrom || monthTo) {
       const date = parseTaiwaneseDate(info.date);
-      const month = date.getMonth() + 1;
-      if (month !== parseInt(monthFilter, 10)) {
-        return false;
-      }
+      const monthKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+      if (monthFrom && monthKey < monthFrom) return false;
+      if (monthTo && monthKey > monthTo) return false;
     }
 
     // Age filter
@@ -472,7 +533,7 @@ async function loadSchedule() {
     calendarState.data = data;
     calendarState.selectedDateKey = null;
     calendarState.filterType = calendarState.filterType || 'all';
-    calendarState.monthFilter = calendarState.monthFilter || 'all';
+    calendarState.monthFilter = calendarState.monthFilter || { from: '', to: '' };
     calendarState.ageFilter = calendarState.ageFilter || 'all';
     const people = getRosterPeople(data);
     const personSelect = document.getElementById('person-select');
@@ -494,9 +555,38 @@ async function loadSchedule() {
     document.getElementById('page-title').textContent = data.title;
 
     const notesElement = document.getElementById('page-notes');
-    notesElement.innerHTML = Array.isArray(data.notes)
-      ? data.notes.map(note => `<div>${note}</div>`).join('')
-      : '';
+    notesElement.replaceChildren();
+    for (const note of Array.isArray(data.notes) ? data.notes : []) {
+      if (/<a\b/i.test(note)) continue;
+      const line = document.createElement('div');
+      line.textContent = note;
+      notesElement.append(line);
+    }
+    const ageLabels = { preschool: '幼兒', school: '學齡' };
+    for (const age of ['preschool', 'school']) {
+      const ageLinks = (data.courseLinks || []).filter(link => link.age === age);
+      if (!ageLinks.length) continue;
+      const section = document.createElement('div');
+      const heading = document.createElement('strong');
+      heading.textContent = `${ageLabels[age]}：`;
+      section.append(heading);
+      ageLinks.forEach(link => {
+        let url;
+        try {
+          url = new URL(link.url, window.location.href);
+        } catch {
+          return;
+        }
+        if (!['http:', 'https:'].includes(url.protocol)) return;
+        const anchor = document.createElement('a');
+        anchor.href = url.href;
+        anchor.target = '_blank';
+        anchor.rel = 'noopener noreferrer';
+        anchor.textContent = link.title;
+        section.append(' ', anchor);
+      });
+      notesElement.append(section);
+    }
 
     const versionElement = document.getElementById('version-info');
     if (data.version && data.lastUpdated) {
@@ -531,13 +621,19 @@ document.getElementById('filter-select').addEventListener('change', (event) => {
   }
 });
 
-document.getElementById('month-select').addEventListener('change', (event) => {
-  calendarState.monthFilter = event.target.value;
+function updateMonthRangeFilter() {
+  calendarState.monthFilter = {
+    from: document.getElementById('month-from').value,
+    to: document.getElementById('month-to').value
+  };
   if (calendarState.data) {
     const visibleColumnInfos = applyFilterToColumns(getVisibleColumnInfos(calendarState.data), calendarState.data, calendarState.filterType, calendarState.monthFilter, calendarState.ageFilter, calendarState.personFilter);
     renderView(visibleColumnInfos, calendarState.data);
   }
-});
+}
+
+document.getElementById('month-from').addEventListener('change', updateMonthRangeFilter);
+document.getElementById('month-to').addEventListener('change', updateMonthRangeFilter);
 
 document.getElementById('person-select').addEventListener('change', (event) => {
   calendarState.personFilter = event.target.value;
@@ -546,6 +642,22 @@ document.getElementById('person-select').addEventListener('change', (event) => {
     renderView(visibleColumnInfos, calendarState.data);
   }
 });
+
+const mobileScheduleMedia = window.matchMedia('(max-width: 800px)');
+const mobileViewLabel = document.querySelector('#view-mode-select option[value="week"]');
+function updateMobileViewLabel() {
+  if (mobileViewLabel) mobileViewLabel.textContent = mobileScheduleMedia.matches ? '近兩週列表' : '本週列表';
+}
+updateMobileViewLabel();
+if (typeof mobileScheduleMedia.addEventListener === 'function') {
+  mobileScheduleMedia.addEventListener('change', () => {
+    updateMobileViewLabel();
+    if (calendarState.data) {
+      const visibleColumnInfos = applyFilterToColumns(getVisibleColumnInfos(calendarState.data), calendarState.data, calendarState.filterType, calendarState.monthFilter, calendarState.ageFilter, calendarState.personFilter);
+      renderView(visibleColumnInfos, calendarState.data);
+    }
+  });
+}
 
 // document.getElementById('age-select').addEventListener('change', (event) => {
 //   calendarState.ageFilter = event.target.value;
@@ -668,6 +780,25 @@ function printA4() {
     return cell && cell.text ? String(cell.text).trim().replace(/\s+/g, ' ') : '';
   }
 
+  function getPlainAgeMaterial(index, age) {
+    const assignments = age === 'preschool'
+      ? calendarState.data?.preschoolLessonAssignments
+      : calendarState.data?.schoolLessonAssignments;
+    let materialId = assignments?.[index];
+    if (!materialId) {
+      const legacyId = calendarState.data?.lessonAssignments?.[index];
+      const legacy = calendarState.data?.materials?.find(item => item.id === legacyId);
+      if (legacy && (legacy.age || 'preschool') === age) materialId = legacyId;
+    }
+    const material = calendarState.data?.materials?.find(item => item.id === materialId);
+    if (!material) return '';
+    return [
+      material.story ? `故事：${material.story}` : '',
+      material.song ? `詩歌：${material.song}` : '',
+      material.scripture ? `經節：${material.scripture}` : ''
+    ].filter(Boolean).join('　');
+  }
+
   function isNoServiceDate(dateStr) {
     const start = parseTaiwaneseDate('115/07/12');
     const end = parseTaiwaneseDate('115/08/16');
@@ -731,17 +862,19 @@ function printA4() {
       groupHtml += '<thead><tr>' + chunk.map((info, idx) => `<th style="padding:6px 4px;text-align:center;font-size:10px;background:#333;color:#fff;border:1px solid #bbb;">${escapeHtml(formatReadableDate(parseTaiwaneseDate(info.date)))}</th>`).join('') + '</tr></thead>';
       groupHtml += '<tbody>';
       groupHtml += '<tr style="background:#f2f7fb;">' + chunk.map(info => {
-        const text = isNoServiceDate(info.date) ? '' : getPlainText(preSchoolServants, info.index);
-        const label = text ? '<strong style="display:block;margin-bottom:4px;font-size:9px;color:#0f4c81;">學齡前服事者</strong>' : '';
-        return `<td style="vertical-align:top;padding:5px 5px;min-height:42px;word-break:break-word;border:1px solid #ddd;">${label}${escapeHtml(text)}</td>`;
+        const servants = isNoServiceDate(info.date) ? '' : getPlainText(preSchoolServants, info.index);
+        const material = getPlainAgeMaterial(info.index, 'preschool');
+        const fallback = material ? '' : getPlainText(preSchoolContent, info.index);
+        const text = [servants ? `<strong>學齡前人位</strong><br>${escapeHtml(servants)}` : '', (material || fallback) ? `<strong>教材／課程</strong><br>${escapeHtml(material || fallback)}` : ''].filter(Boolean).join('<div style="border-top:1px solid #dde5ef;margin:6px 0;"></div>');
+        return `<td style="vertical-align:top;padding:5px 5px;min-height:62px;word-break:break-word;border:1px solid #ddd;">${text}</td>`;
       }).join('') + '</tr>';
-      groupHtml += '<tr style="background:#f2f7fb;">' + chunk.map(info => {
-        const text = isNoServiceDate(info.date) ? '' : getPlainText(schoolAgeServants, info.index);
-        const label = text ? '<strong style="display:block;margin-bottom:4px;font-size:9px;color:#0f4c81;">學齡服事者</strong>' : '';
-        return `<td style="vertical-align:top;padding:5px 5px;min-height:42px;word-break:break-word;border:1px solid #ddd;">${label}${escapeHtml(text)}</td>`;
+      groupHtml += '<tr style="background:#fff6e6;">' + chunk.map(info => {
+        const servants = isNoServiceDate(info.date) ? '' : getPlainText(schoolAgeServants, info.index);
+        const material = getPlainAgeMaterial(info.index, 'school');
+        const fallback = material ? '' : getPlainText(schoolAgeContent, info.index);
+        const text = [servants ? `<strong>學齡人位</strong><br>${escapeHtml(servants)}` : '', (material || fallback) ? `<strong>教材／課程</strong><br>${escapeHtml(material || fallback)}` : ''].filter(Boolean).join('<div style="border-top:1px solid #e7dcc5;margin:6px 0;"></div>');
+        return `<td style="vertical-align:top;padding:5px 5px;min-height:62px;word-break:break-word;border:1px solid #ddd;">${text}</td>`;
       }).join('') + '</tr>';
-      groupHtml += '<tr style="background:#fff6e6;">' + chunk.map(info => `<td style="vertical-align:top;padding:5px 5px;min-height:62px;word-break:break-word;border:1px solid #ddd;"><strong style="display:block;margin-bottom:4px;font-size:9px;color:#7f4f13;">學齡前課程 / 詩歌</strong>${escapeHtml(getPlainText(preSchoolContent, info.index))}</td>`).join('') + '</tr>';
-      groupHtml += '<tr style="background:#fff6e6;">' + chunk.map(info => `<td style="vertical-align:top;padding:5px 5px;min-height:62px;word-break:break-word;border:1px solid #ddd;"><strong style="display:block;margin-bottom:4px;font-size:9px;color:#7f4f13;">學齡課程 / 詩歌</strong>${escapeHtml(getPlainText(schoolAgeContent, info.index))}</td>`).join('') + '</tr>';
       groupHtml += '</tbody>';
       groupHtml += '</table>';
       groupHtml += '</div>';
@@ -776,5 +909,11 @@ function printA4() {
 
 const printBtn = document.getElementById('print-a4-btn');
 if (printBtn) printBtn.addEventListener('click', printA4);
+
+const monthFromInput = document.getElementById('month-from');
+if (monthFromInput && !monthFromInput.value) {
+  monthFromInput.value = taiwanCurrentMonth();
+  calendarState.monthFilter.from = monthFromInput.value;
+}
 
 loadSchedule();

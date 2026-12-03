@@ -7,6 +7,64 @@
     "幼兒：<a href=\"https://drive.google.com/drive/folders/1A1pwR2cP03VXOtjN_KUthfnRRAAyOoHX\" target=\"_blank\" rel=\"noopener noreferrer\">我是個小小嬰孩</a> / <a href=\"https://ezoe.work/books/2/2226-2.html#\" target=\"_blank\" rel=\"noopener noreferrer\">聖靈的果子</a>",
     "學齡：<a href=\"https://drive.google.com/drive/folders/1IJq0DhcfTd8-j6glHRTvs-lKxMSFltIN\" target=\"_blank\" rel=\"noopener noreferrer\">活石</a> / <a href=\"https://drive.google.com/drive/folders/194FwOorocnvoA8VQCGqh5TZGWfNEY0KR\" target=\"_blank\" rel=\"noopener noreferrer\">小明燈</a>"
   ],
+  "materials": [
+    {
+      "id": "material-2026-12-13-preschool",
+      "age": "preschool",
+      "story": "聖靈17: 挪亞造方舟",
+      "song": "兒詩1202挪亞造方舟",
+      "scripture": "來十一7上"
+    },
+    {
+      "id": "material-2026-12-20-preschool",
+      "age": "preschool",
+      "story": "聖靈21: 伊甸園的故事",
+      "song": "兒詩1103求主使我生活如光",
+      "scripture": "約一29下"
+    },
+    {
+      "id": "material-2027-01-03-preschool",
+      "age": "preschool",
+      "story": "聖靈1: 善良的女子",
+      "song": "兒詩210那靈所結的果子",
+      "scripture": "加五22"
+    },
+    {
+      "id": "material-2026-12-13-school",
+      "age": "school",
+      "story": "小明燈第32課 對政府的正確態度",
+      "song": "孩子當去發光(兒1105)",
+      "scripture": "羅十三1;彼前二13"
+    },
+    {
+      "id": "material-2026-12-20-school",
+      "age": "school",
+      "story": "小明燈第33課 神安排一切人際關係",
+      "song": "萬事都互相効力(兒1226)",
+      "scripture": "羅8:28;帖前5:18"
+    },
+    {
+      "id": "material-2026-12-27-school",
+      "age": "school",
+      "story": "小明燈第34課 撒但破壞一切人際關係",
+      "song": "孩子當去發光(兒1105)",
+      "scripture": "羅12:18;羅16:20"
+    },
+    {
+      "id": "material-2027-01-03-school",
+      "age": "school",
+      "story": "小明燈第35課 神來恢復正當的人際關係",
+      "song": "我是世上光(兒1101)",
+      "scripture": "來11:6;詩25:14"
+    },
+    {
+      "id": "material-2027-01-10-school",
+      "age": "school",
+      "story": "小明燈第36課 順服",
+      "song": "耶穌基督親愛救主(兒405)",
+      "scripture": "彼前5:5;弗5:21"
+    }
+  ],
   "columns": [
     "115/04/12",
     "115/04/19",

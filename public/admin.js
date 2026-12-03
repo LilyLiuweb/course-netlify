@@ -1,9 +1,15 @@
 const $ = id => document.getElementById(id);
 let records = [];
 let tags = [];
+let courseLinks = [];
+let materials = [];
 let rosterGroups = { preschool: [], school: [] };
+let serviceAreas = [];
+let serviceAreasInitialized = false;
 let currentRotationGroups = { preschool: null, school: null };
 let revision = null;
+let draftRevision = null;
+let publishedRevision = null;
 let editing = null;
 let dirty = false;
 let loaded = false;
@@ -19,7 +25,11 @@ const taiwanToday = () => {
   const part = type => parts.find(item => item.type === type).value;
   return `${part('year')}-${part('month')}-${part('day')}`;
 };
+const taiwanCurrentMonth = () => taiwanToday().slice(0, 7);
 const isPast = date => date < taiwanToday();
+const initializeMonthFilter = () => {
+  if (!$('month-from').value) $('month-from').value = taiwanCurrentMonth();
+};
 const weekdayNames = ['日', '一', '二', '三', '四', '五', '六'];
 function weekdayForDate(date) {
   const [year, month, day] = date.split('-').map(Number);
@@ -46,7 +56,16 @@ function markDirty() {
 
 function status() {
   $('status').textContent = !loaded ? '尚未連線' : busy ? '儲存中' : dirty ? '有未儲存變更' : '已同步雲端';
-  $('save').disabled = !loaded || !dirty || busy;
+  $('save-draft').disabled = !loaded || !dirty || busy;
+  $('publish').disabled = !loaded || busy;
+  $('save-area-help').textContent = dirty
+    ? '目前有未儲存草稿變更。儲存草稿後前台仍不會更新。'
+    : '草稿未變更；發布後前台重新載入即可同步正式區。';
+}
+
+function confirmDelete(subject, detail = '') {
+  const warning = detail ? `\n${detail}` : '';
+  return window.confirm(`確定刪除「${subject}」嗎？${warning}\n刪除操作會等到儲存草稿並發布後，才會正式套用。`);
 }
 
 function inferTagId(cells) {
@@ -95,6 +114,24 @@ function updateTagOptions(selectedId) {
   if (tags.some(tag => tag.id === selectedId)) select.value = selectedId;
 }
 
+function materialLabel(material) {
+  return [
+    material.story ? `故事：${material.story}` : '',
+    material.song ? `詩歌：${material.song}` : '',
+    material.scripture ? `經節：${material.scripture}` : ''
+  ].filter(Boolean).join('\n') || '未命名教材';
+}
+
+function updateMaterialOptions(age, selectedId) {
+  const selectId = age === 'preschool' ? 'preschool-material-id' : 'school-material-id';
+  const select = $(selectId);
+  select.replaceChildren(new Option('不指定教材', ''));
+  for (const material of materials.filter(item => (item.age || 'preschool') === age)) {
+    select.append(new Option(materialLabel(material), material.id));
+  }
+  select.value = materials.some(material => material.id === selectedId && (material.age || 'preschool') === age) ? selectedId : '';
+}
+
 function updateRotationOptions(role, selectedGroup = null) {
   const select = $(role === 'preschool' ? 'preschool-rotation' : 'school-rotation');
   select.replaceChildren(new Option('自訂內容', ''));
@@ -112,6 +149,110 @@ function setRotationGroup(role, groupNumber, fillText) {
     const group = rosterGroups[role][value - 1];
     $('c' + (role === 'preschool' ? 0 : 1)).value = group.text;
   }
+}
+
+function ensureDefaultServiceAreas() {
+  if (serviceAreasInitialized) return;
+  if (serviceAreas.length) {
+    serviceAreas.sort((left, right) => left.name.localeCompare(right.name, 'zh-TW', { sensitivity: 'base' }));
+    serviceAreasInitialized = true;
+    return;
+  }
+  const names = new Set();
+  for (const role of ['preschool', 'school']) {
+    for (const group of rosterGroups[role] || []) {
+      for (const line of group.text.split(/\r?\n/)) {
+        const divider = line.lastIndexOf('/');
+        if (divider >= 0) {
+          const name = line.slice(0, divider).trim();
+          if (name) names.add(name);
+        }
+      }
+    }
+  }
+  const defaults = ['親職一', '市府區', '泰山二區', '親職二區', '青少年區', '泰山一區'];
+  for (const name of defaults) names.add(name);
+  serviceAreas = Array.from(names)
+    .sort((left, right) => left.localeCompare(right, 'zh-TW', { sensitivity: 'base' }))
+    .map((name, index) => ({ id: `area-${index + 1}`, name }));
+  serviceAreasInitialized = true;
+}
+
+function renderServiceAreas() {
+  ensureDefaultServiceAreas();
+  serviceAreas.sort((left, right) => left.name.localeCompare(right.name, 'zh-TW', { sensitivity: 'base' }));
+  const list = $('service-area-list');
+  list.replaceChildren();
+  for (const area of serviceAreas) {
+    const row = document.createElement('div');
+    row.className = 'service-area-row';
+    const input = document.createElement('input');
+    input.value = area.name;
+    input.maxLength = 40;
+    input.setAttribute('aria-label', '分區名稱');
+    input.onchange = () => {
+      const value = input.value.trim();
+      if (!value) {
+        input.value = area.name;
+        msg('分區名稱不可空白');
+        return;
+      }
+      const oldName = area.name;
+      if (value !== oldName) {
+        for (const role of ['preschool', 'school']) {
+          for (const group of rosterGroups[role] || []) {
+            group.text = group.text.split(/\r?\n/).map(line => {
+              const divider = line.lastIndexOf('/');
+              if (divider >= 0 && line.slice(0, divider).trim() === oldName) {
+                const person = line.slice(divider + 1).trim();
+                return person ? `${value} / ${person}` : '';
+              }
+              return line;
+            }).filter(Boolean).join('\n');
+          }
+        }
+      }
+      area.name = value;
+      markDirty();
+      renderServiceAreas();
+      renderRosterGroups();
+    };
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'button small danger';
+    remove.textContent = '刪除';
+    remove.onclick = () => {
+      if (!confirmDelete(area.name, '此分區可能已被輪替名單中的服事者使用；刪除後這些服事者會失去分區名稱。')) return;
+      for (const role of ['preschool', 'school']) {
+        for (const group of rosterGroups[role] || []) {
+          group.text = group.text.split(/\r?\n/).map(line => {
+            const divider = line.lastIndexOf('/');
+            if (divider >= 0 && line.slice(0, divider).trim() === area.name) {
+              return line.slice(divider + 1).trim();
+            }
+            return line;
+          }).filter(Boolean).join('\n');
+        }
+      }
+      serviceAreas = serviceAreas.filter(item => item.id !== area.id);
+      markDirty();
+      renderServiceAreas();
+      renderRosterGroups();
+    };
+    row.append(input, remove);
+    list.append(row);
+  }
+}
+
+function createServiceAreaSelect(selectedName, label) {
+  const select = document.createElement('select');
+  select.setAttribute('aria-label', label);
+  select.add(new Option('未指定分區', ''));
+  for (const area of [...serviceAreas].sort((left, right) => left.name.localeCompare(right.name, 'zh-TW', { sensitivity: 'base' }))) {
+    select.add(new Option(area.name, area.name));
+  }
+  select.value = serviceAreas.some(area => area.name === selectedName) ? selectedName : '';
+  return select;
 }
 
 function renderRosterGroups() {
@@ -138,22 +279,172 @@ function renderRosterGroups() {
       };
       nameLabel.append(nameInput);
       heading.append(number, nameLabel);
-      const contentLabel = document.createElement('label');
-      contentLabel.textContent = '服事者內容';
-      const content = document.createElement('textarea');
-      content.value = group.text;
-      content.maxLength = 2000;
-      content.oninput = () => {
-        group.text = content.value;
-        updateRotationOptions(role, currentRotationGroups[role]);
+      const people = document.createElement('div');
+      people.className = 'roster-people';
+      for (const line of group.text.split(/\r?\n/).filter(value => value.trim())) {
+        const divider = line.lastIndexOf('/');
+        const person = document.createElement('div');
+        person.className = 'roster-person';
+        const area = createServiceAreaSelect(divider < 0 ? '' : line.slice(0, divider).trim(), `第${index + 1}組分區`);
+        area.setAttribute('aria-label', `第${index + 1}組分區`);
+        const name = document.createElement('input');
+        name.value = (divider < 0 ? line : line.slice(divider + 1)).trim();
+        name.maxLength = 100;
+        name.placeholder = '人名';
+        name.setAttribute('aria-label', `第${index + 1}組人名`);
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'button small danger';
+        remove.textContent = '移除';
+        remove.onclick = () => {
+          const personName = name.value.trim() || '未命名人員';
+          if (!confirmDelete(personName, '此人員可能也出現在輪替名單或未來新增課程的預設內容中。')) return;
+          person.remove();
+          saveRosterPeople(group, people, role);
+        };
+        person.append(area, name, remove);
+        people.append(person);
+      }
+      people.addEventListener('input', () => saveRosterPeople(group, people, role));
+      const addPerson = document.createElement('button');
+      addPerson.type = 'button';
+      addPerson.className = 'button small secondary';
+      addPerson.textContent = '新增人員';
+      addPerson.onclick = () => {
+        const person = document.createElement('div');
+        person.className = 'roster-person';
+        const area = createServiceAreaSelect('', `第${index + 1}組分區`);
+        const name = document.createElement('input');
+        name.placeholder = '人名';
+        name.setAttribute('aria-label', `第${index + 1}組人名`);
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'button small danger';
+        remove.textContent = '移除';
+        remove.onclick = () => {
+          const personName = name.value.trim() || '未命名人員';
+          if (!confirmDelete(personName, '此人員可能已設定在目前輪替組中。')) return;
+          person.remove();
+          saveRosterPeople(group, people, role);
+        };
+        person.append(area, name, remove);
+        people.append(person);
+        name.focus();
         markDirty();
       };
-      contentLabel.append(content);
-      card.append(heading, contentLabel);
+      card.append(heading, people, addPerson);
       list.append(card);
     });
     updateRotationOptions(role, currentRotationGroups[role]);
   }
+}
+
+function saveRosterPeople(group, people, role) {
+  group.text = Array.from(people.querySelectorAll('.roster-person')).map(person => {
+    const area = person.querySelector('select');
+    const name = person.querySelector('input');
+    const areaText = area?.value.trim() || '';
+    const nameText = name?.value.trim() || '';
+    return nameText ? (areaText ? `${areaText} / ${nameText}` : nameText) : '';
+  }).filter(Boolean).join('\n');
+  updateRotationOptions(role, currentRotationGroups[role]);
+  markDirty();
+}
+
+function renderCourseLinks() {
+  const list = $('course-link-list');
+  list.replaceChildren();
+  courseLinks.forEach((link, index) => {
+    const row = document.createElement('div');
+    row.className = 'course-link-row';
+    const age = document.createElement('select');
+    age.setAttribute('aria-label', '教材適用分區');
+    age.add(new Option('幼兒', 'preschool'));
+    age.add(new Option('學齡', 'school'));
+    age.value = link.age;
+    age.onchange = () => { link.age = age.value; markDirty(); };
+    const title = document.createElement('input');
+    title.value = link.title;
+    title.maxLength = 80;
+    title.setAttribute('aria-label', '課程連結名稱');
+    title.onchange = () => { link.title = title.value.trim(); markDirty(); };
+    const url = document.createElement('input');
+    url.type = 'url';
+    url.value = link.url;
+    url.maxLength = 2000;
+    url.setAttribute('aria-label', '課程連結網址');
+    url.onchange = () => { link.url = url.value.trim(); markDirty(); };
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'button small danger';
+    remove.textContent = '刪除';
+    remove.onclick = () => {
+      if (!confirmDelete(link.title || '未命名課程連結', '刪除後，前台教材區將不再顯示此連結。')) return;
+      courseLinks.splice(index, 1);
+      renderCourseLinks();
+      markDirty();
+    };
+    row.append(age, title, url, remove);
+    list.append(row);
+  });
+}
+
+function renderMaterials() {
+  const list = $('material-list');
+  list.replaceChildren();
+  materials.forEach((material, index) => {
+    const card = document.createElement('div');
+    card.className = 'material-card';
+    const ageWrapper = document.createElement('label');
+    ageWrapper.textContent = '適用年齡';
+    const age = document.createElement('select');
+    age.add(new Option('學齡前', 'preschool'));
+    age.add(new Option('學齡', 'school'));
+    age.value = material.age || 'preschool';
+    age.onchange = () => {
+      material.age = age.value;
+      updateMaterialOptions('preschool', $('preschool-material-id').value);
+      updateMaterialOptions('school', $('school-material-id').value);
+      markDirty();
+    };
+    ageWrapper.append(age);
+    card.append(ageWrapper);
+    for (const [field, label] of [['story', '故事'], ['song', '詩歌'], ['scripture', '經節']]) {
+      const wrapper = document.createElement('label');
+      wrapper.textContent = label;
+      const input = document.createElement('input');
+      input.value = material[field];
+      input.maxLength = 200;
+      input.onchange = () => {
+        material[field] = input.value.trim();
+        updateMaterialOptions('preschool', $('preschool-material-id').value);
+        updateMaterialOptions('school', $('school-material-id').value);
+        markDirty();
+      };
+      wrapper.append(input);
+      card.append(wrapper);
+    }
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'button small danger';
+    remove.textContent = '刪除教材';
+    remove.disabled = records.some(record =>
+      record.preschoolMaterialId === material.id ||
+      record.schoolMaterialId === material.id ||
+      record.materialId === material.id
+    );
+    remove.title = remove.disabled ? '仍有課程使用此教材' : '';
+    remove.onclick = () => {
+      if (!confirmDelete(materialLabel(material), '刪除後，可確認教材不再出現在課程編輯選項中。')) return;
+      materials.splice(index, 1);
+      renderMaterials();
+      markDirty();
+    };
+    card.append(remove);
+    list.append(card);
+  });
+  updateMaterialOptions('preschool', $('preschool-material-id').value);
+  updateMaterialOptions('school', $('school-material-id').value);
 }
 
 function renderTagList() {
@@ -204,6 +495,7 @@ function renderTagList() {
     remove.disabled = tags.length === 1 || records.some(record => record.tagId === tag.id);
     remove.title = tags.length === 1 ? '至少需要保留一個標籤' : remove.disabled ? '仍有課程使用此標籤' : '';
     remove.onclick = () => {
+      if (!confirmDelete(tag.name, '刪除後，此標籤將不再出現在課程編輯選項中。')) return;
       tags = tags.filter(item => item.id !== tag.id);
       updateTagOptions($('tag-id').value);
       renderTagList();
@@ -217,19 +509,33 @@ function renderTagList() {
 
 function render() {
   const query = $('search').value.trim().toLowerCase();
-  const month = $('month').value;
+  const monthFrom = $('month-from').value;
+  const monthTo = $('month-to').value;
   const body = $('rows');
   body.replaceChildren();
 
   const visible = records.filter(record =>
-    (!month || record.date.startsWith(month)) &&
-    [record.date, tags.find(tag => tag.id === record.tagId)?.name || '', ...record.cells.map(cell => cell.text)]
+    (!monthFrom || record.date.slice(0, 7) >= monthFrom) &&
+    (!monthTo || record.date.slice(0, 7) <= monthTo) &&
+    [
+      record.date,
+      tags.find(tag => tag.id === record.tagId)?.name || '',
+      (materials.find(item => item.id === record.preschoolMaterialId)
+        ? materialLabel(materials.find(item => item.id === record.preschoolMaterialId))
+        : ''),
+      (materials.find(item => item.id === record.schoolMaterialId)
+        ? materialLabel(materials.find(item => item.id === record.schoolMaterialId))
+        : ''),
+      ...record.cells.map(cell => cell.text)
+    ]
       .join(' ').toLowerCase().includes(query)
   );
   for (const record of visible) {
     const row = document.createElement('tr');
     const tag = tags.find(item => item.id === record.tagId);
-    const values = [record.date, tag?.name || '', ...record.cells.map(cell => cell.text)];
+    const preschoolMaterial = materials.find(item => item.id === record.preschoolMaterialId);
+    const schoolMaterial = materials.find(item => item.id === record.schoolMaterialId);
+    const values = [record.date, tag?.name || '', preschoolMaterial ? materialLabel(preschoolMaterial) : '', schoolMaterial ? materialLabel(schoolMaterial) : '', ...record.cells.map(cell => cell.text)];
     for (const [index, value] of values.entries()) {
       const cell = document.createElement('td');
       cell.textContent = value;
@@ -252,8 +558,12 @@ function render() {
         $('editor').reset();
         $('date').value = '';
         $('date').min = taiwanToday();
+        initializeMonthFilter();
+        if (!$('month-from').value) $('month-from').value = taiwanCurrentMonth();
         updateDateWarning('');
         $('tag-id').value = record.tagId;
+        updateMaterialOptions('preschool', record.preschoolMaterialId);
+        updateMaterialOptions('school', record.schoolMaterialId);
         currentRotationGroups = { preschool: null, school: null };
         updateRotationOptions('preschool');
         updateRotationOptions('school');
@@ -269,6 +579,8 @@ function render() {
           $('date').value = record.date;
           updateDateWarning(record.date);
           $('tag-id').value = record.tagId;
+          updateMaterialOptions('preschool', record.preschoolMaterialId);
+          updateMaterialOptions('school', record.schoolMaterialId);
           currentRotationGroups = { ...record.rotationGroups };
           updateRotationOptions('preschool', currentRotationGroups.preschool);
           updateRotationOptions('school', currentRotationGroups.school);
@@ -276,9 +588,10 @@ function render() {
           showEditor();
         }],
         ['刪除', () => {
-          if (confirm(`確定刪除 ${record.date}？`)) {
+          if (confirmDelete(`${record.date} 的課程`, '刪除後，此日期的課程會從正式課程清單移除，可能影響目前排表。')) {
             records = records.filter(item => item.date !== record.date);
             markDirty();
+            renderMaterials();
             reset();
             render();
           }
@@ -292,6 +605,14 @@ function render() {
         button.onclick = action;
         actions.append(button);
       }
+      const postpone = document.createElement('button');
+      postpone.type = 'button';
+      postpone.textContent = '順延一週';
+      postpone.className = 'button small secondary';
+      postpone.disabled = busy;
+      postpone.title = '將此日期起的所有課程往後移七天，空出日期可新增活動';
+      postpone.onclick = () => postponeFrom(record.date);
+      actions.append(postpone);
     }
     row.append(actions);
     body.append(row);
@@ -299,7 +620,7 @@ function render() {
   if (visible.length === 0) {
     const row = document.createElement('tr');
     const cell = document.createElement('td');
-    cell.colSpan = 7;
+    cell.colSpan = 8;
     cell.className = 'empty-row';
     cell.textContent = '沒有符合條件的課程';
     row.append(cell);
@@ -308,11 +629,35 @@ function render() {
   status();
 }
 
+function postponeFrom(date) {
+  if (!loaded || busy) return;
+  if (!$('editor-panel').classList.contains('hidden')) {
+    msg('請先套用或取消目前的課程編輯，再進行順延');
+    return;
+  }
+  if (!confirm(`將 ${date} 起的所有課程各往後順延一週？空出的日期可再新增活動。`)) return;
+  const shifted = records.map(record => {
+    if (record.date < date) return record;
+    const nextDate = new Date(`${record.date}T12:00:00Z`);
+    nextDate.setUTCDate(nextDate.getUTCDate() + 7);
+    return { ...record, date: nextDate.toISOString().slice(0, 10) };
+  });
+  if (shifted.some(record => Number(record.date.slice(0, 4)) > 2200) ||
+      new Set(shifted.map(record => record.date)).size !== shifted.length) {
+    msg('順延後日期超出可用範圍或與其他課程衝突，未進行變更');
+    return;
+  }
+  records = shifted.sort((left, right) => left.date.localeCompare(right.date));
+  markDirty();
+  render();
+  msg(`已將 ${date} 起的課程順延一週；請新增課程填入空出的日期`);
+}
+
 function applyRole(role) {
   currentRole = role;
   const isAdmin = role === 'admin';
   $('role-badge').textContent = isAdmin ? '管理者' : '服事者';
-  document.querySelectorAll('[data-page="tags-page"], [data-page="roster-page"]').forEach(button => {
+  document.querySelectorAll('[data-page="tags-page"], [data-page="roster-page"], [data-page="links-page"], [data-page="materials-page"]').forEach(button => {
     button.classList.toggle('hidden', !isAdmin);
   });
   document.querySelectorAll('.sidebar-link').forEach(link => {
@@ -333,6 +678,8 @@ function reset() {
   $('date').min = taiwanToday();
   updateDateWarning('');
   updateTagOptions(tags[0]?.id);
+  updateMaterialOptions('preschool', null);
+  updateMaterialOptions('school', null);
   updateRotationOptions('preschool');
   updateRotationOptions('school');
   $('editor-panel').classList.add('hidden');
@@ -347,11 +694,18 @@ async function load() {
   if (busy) return;
   if (dirty && !confirm('捨棄未儲存草稿？')) return;
   try {
-    const response = await fetch('/api/schedule', { cache: 'no-store' });
+    const response = await fetch('/api/schedule', {
+      cache: 'no-store',
+      headers: credential ? { 'x-admin-password': credential } : {}
+    });
     if (!response.ok) throw Error('無法讀取雲端資料');
     const data = await response.json();
     tags = data.tags;
+    courseLinks = Array.isArray(data.courseLinks) ? data.courseLinks : [];
+    materials = Array.isArray(data.materials) ? data.materials : [];
     rosterGroups = data.rosterGroups;
+    serviceAreas = Array.isArray(data.serviceAreas) ? data.serviceAreas : [];
+    serviceAreasInitialized = false;
     records = data.columns.map((date, index) => {
       const [year, month, day] = date.split('/');
       const cells = data.rows.map(row => row.cells[index] || { text: '', className: '' });
@@ -359,20 +713,32 @@ async function load() {
         preschool: findServingGroup(cells[0].text, 'preschool'),
         school: findServingGroup(cells[1].text, 'school')
       };
+      const legacyMaterialId = data.lessonAssignments?.[index] || null;
+      const legacyMaterial = materials.find(item => item.id === legacyMaterialId);
       return {
         date: `${Number(year) + 1911}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`,
         cells,
         tagId: data.eventTags?.[index] || inferTagId(cells),
-        rotationGroups
+        rotationGroups,
+        preschoolMaterialId: data.preschoolLessonAssignments?.[index] ?? ((legacyMaterial?.age || 'preschool') === 'preschool' ? legacyMaterialId : null),
+        schoolMaterialId: data.schoolLessonAssignments?.[index] ?? (legacyMaterial?.age === 'school' ? legacyMaterialId : null),
+        materialId: legacyMaterialId
       };
     });
     revision = data.revision;
+    draftRevision = data.draftRevision ?? null;
+    publishedRevision = data.publishedRevision || null;
     loaded = true;
     dirty = false;
+    ensureDefaultServiceAreas();
+    renderServiceAreas();
     renderRosterGroups();
     updateTagOptions(tags[0]?.id);
+    renderCourseLinks();
+    renderMaterials();
     renderTagList();
     reset();
+    initializeMonthFilter();
     render();
     msg(`已載入 ${records.length} 筆資料`);
   } catch (error) {
@@ -404,10 +770,13 @@ $('editor').onsubmit = event => {
     date,
     cells,
     tagId: $('tag-id').value || 'children',
+    preschoolMaterialId: $('preschool-material-id').value || null,
+    schoolMaterialId: $('school-material-id').value || null,
     rotationGroups: { ...currentRotationGroups }
   });
   records.sort((left, right) => left.date.localeCompare(right.date));
   markDirty();
+  renderMaterials();
   reset();
   render();
   msg('已套用，請按儲存整張課程表');
@@ -458,6 +827,42 @@ $('new-tag').onsubmit = event => {
   render();
 };
 
+$('new-course-link').onsubmit = event => {
+  event.preventDefault();
+  const title = $('new-link-title').value.trim();
+  const url = $('new-link-url').value.trim();
+  if (!title || !/^https?:\/\//i.test(url)) {
+    msg('請輸入連結名稱及 http:// 或 https:// 網址');
+    return;
+  }
+  courseLinks.push({ age: $('new-link-age').value, title, url });
+  $('new-course-link').reset();
+  renderCourseLinks();
+  markDirty();
+};
+
+$('new-material').onsubmit = event => {
+  event.preventDefault();
+  const material = {
+    age: $('new-material-age').value,
+    story: $('new-material-story').value.trim(),
+    song: $('new-material-song').value.trim(),
+    scripture: $('new-material-scripture').value.trim()
+  };
+  if (!material.story && !material.song && !material.scripture) {
+    msg('故事、詩歌或經節至少要填寫一項');
+    return;
+  }
+  const baseId = `material-${Date.now().toString(36)}`;
+  let id = baseId;
+  let suffix = 2;
+  while (materials.some(item => item.id === id)) id = `${baseId}-${suffix++}`;
+  materials.push({ id, ...material });
+  $('new-material').reset();
+  renderMaterials();
+  markDirty();
+};
+
 $('create-course').onclick = () => {
   reset();
   showEditor();
@@ -465,8 +870,23 @@ $('create-course').onclick = () => {
 };
 $('cancel').onclick = reset;
 $('search').oninput = render;
-$('month').oninput = render;
-$('clear').onclick = () => { $('search').value = $('month').value = ''; render(); };
+$('month-from').oninput = render;
+$('month-to').oninput = render;
+$('clear').onclick = () => { $('search').value = $('month-from').value = $('month-to').value = ''; render(); };
+$('add-service-area').onclick = () => {
+  ensureDefaultServiceAreas();
+  let number = serviceAreas.length + 1;
+  let name = `新分區${number}`;
+  while (serviceAreas.some(area => area.name === name)) {
+    number += 1;
+    name = `新分區${number}`;
+  }
+  serviceAreas.push({ id: `area-${Date.now()}`, name });
+  serviceAreas.sort((left, right) => left.name.localeCompare(right.name, 'zh-TW', { sensitivity: 'base' }));
+  markDirty();
+  renderServiceAreas();
+  renderRosterGroups();
+};
 $('reload').onclick = load;
 $('sidebar-nav').addEventListener('click', event => {
   const button = event.target.closest('.sidebar-link');
@@ -483,7 +903,7 @@ $('sidebar-nav').addEventListener('click', event => {
   });
 });
 $('backup').onclick = () => {
-  const url = URL.createObjectURL(new Blob([JSON.stringify({ records, tags, rosterGroups, revision }, null, 2)], { type: 'application/json' }));
+  const url = URL.createObjectURL(new Blob([JSON.stringify({ records, tags, courseLinks, materials, rosterGroups, serviceAreas, revision }, null, 2)], { type: 'application/json' }));
   const link = document.createElement('a');
   link.href = url;
   link.download = 'schedule-backup.json';
@@ -491,8 +911,11 @@ $('backup').onclick = () => {
   URL.revokeObjectURL(url);
 };
 
-$('save').onclick = async () => {
-  if (busy || !dirty) return;
+$('save-draft').onclick = async () => saveCourse('draft');
+$('publish').onclick = async () => saveCourse('publish');
+
+async function saveCourse(action) {
+  if (busy || (action === 'draft' && !dirty)) return;
   if (!credential || !currentRole) {
     msg('請重新登入後再儲存');
     return;
@@ -508,21 +931,35 @@ $('save').onclick = async () => {
         'x-admin-password': credential,
         'x-user-role': currentRole
       },
-      body: JSON.stringify({ records, tags, rosterGroups, revision })
+      body: JSON.stringify({
+        action,
+        records,
+        tags,
+        courseLinks,
+        materials,
+        rosterGroups,
+        serviceAreas,
+        revision: draftRevision,
+        publishedRevision
+      })
     });
     const data = await response.json();
     if (!response.ok) throw Error(data.error);
     revision = data.revision;
-    dirty = false;
-    msg('儲存成功，前台重新載入即可同步');
+    draftRevision = data.draftRevision || data.revision;
+    publishedRevision = data.publishedRevision || publishedRevision;
+    dirty = action === 'draft' ? false : false;
+    msg(action === 'publish'
+      ? '已發布至正式區，前台重新載入即可同步'
+      : '草稿儲存成功，正式區尚未更新');
   } catch (error) {
-    msg(`${error.message}；草稿仍保留。`);
+    msg(`${error.message}；目前內容仍保留在草稿區。`);
   } finally {
     busy = false;
     renderTagList();
     render();
   }
-};
+}
 
 $('login-form').onsubmit = async event => {
   event.preventDefault();
@@ -539,6 +976,7 @@ $('login-form').onsubmit = async event => {
     $('login-panel').classList.add('hidden');
     $('admin-app').classList.remove('hidden');
     applyRole(data.role);
+    initializeMonthFilter();
     await load();
   } catch (error) {
     $('login-error').textContent = error.message;
@@ -566,4 +1004,3 @@ window.addEventListener('beforeunload', event => {
 });
 
 $('date').min = taiwanToday();
-$('month').value = taiwanToday().slice(0, 7);

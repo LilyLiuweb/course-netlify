@@ -51,6 +51,23 @@ function defaultRosterGroups(data){
   school:collect(/學齡(?!前).*服事者/).map((text,index)=>({name:`第${index+1}組`,text}))
  };
 }
+function courseLinksForData(data){
+ if(Array.isArray(data.courseLinks))return data.courseLinks;
+ const links=[];
+ for(const note of Array.isArray(data.notes)?data.notes:[]){
+  const age=note.includes('幼兒：')?'preschool':note.includes('學齡：')?'school':null;
+  if(!age)continue;
+  const pattern=/<a\b[^>]*href=(["'])(.*?)\1[^>]*>(.*?)<\/a>/gi;
+  for(const match of note.matchAll(pattern)){
+   const title=match[3].replace(/<[^>]*>/g,'').trim();
+   if(title)links.push({age,title,url:match[2]});
+  }
+ }
+ return links;
+}
+function validCourseUrl(value){
+ try{return ['http:','https:'].includes(new URL(value).protocol);}catch{return false;}
+}
 function normalizeRosterGroups(value,data){
  const defaults=defaultRosterGroups(data);
  const normalize=role=>Array.from({length:7},(_,index)=>{
@@ -60,6 +77,22 @@ function normalizeRosterGroups(value,data){
   return defaults[role][index]??{name:`第${index+1}組`,text:''};
  });
  return {preschool:normalize('preschool'),school:normalize('school')};
+}
+function normalizeServiceAreas(value,data){
+ const defaults=['親職一','市府區','泰山二區','親職二區','青少年區','泰山一區'];
+ const names=new Set(Array.isArray(value)?[]:defaults);
+ if(Array.isArray(value)){
+ for(const area of value){
+  if(area&&typeof area.name==='string'&&area.name.trim())names.add(area.name.trim());
+ }
+ }
+ for(const group of [...(normalizeRosterGroups(data.rosterGroups,data).preschool||[]),...(normalizeRosterGroups(data.rosterGroups,data).school||[])]){
+ for(const line of String(group.text||'').split(/\r?\n/)){
+  const divider=line.lastIndexOf('/');
+  if(divider>=0){const name=line.slice(0,divider).trim();if(name)names.add(name);}
+ }
+ }
+ return Array.from(names).sort((left,right)=>left.localeCompare(right,'zh-TW',{sensitivity:'base'})).map((name,index)=>({id:`area-${index+1}`,name}));
 }
 function inferredRotationForCells(cells,groups){
  return {
@@ -99,13 +132,30 @@ function sameCells(left,right){
 }
 export default async function(req){
  try {
- const store=getStore({name:'course-schedule',consistency:'strong'});
- const entry=await store.getWithMetadata('schedule',{type:'json'});
- const data=entry?.data??seed;
+ const publicStore=getStore({name:'course-schedule',consistency:'strong'});
+ const draftStore=getStore({name:'course-schedule-draft',consistency:'strong'});
+ const publicEntry=await publicStore.getWithMetadata('schedule',{type:'json'});
+ const draftEntry=await draftStore.getWithMetadata('schedule',{type:'json'});
+ const publicData=publicEntry?.data??seed;
+ const data=publicData;
  const tags=Array.isArray(data.tags)?data.tags:defaultTags;
  const rosterGroups=normalizeRosterGroups(data.rosterGroups,data);
+ const serviceAreas=normalizeServiceAreas(data.serviceAreas,data);
  const rotationIndices=servingRotations(data,rosterGroups);
- if(req.method==='GET') return json({...data,title:dynamicScheduleTitle(data.title),tags,rosterGroups,servingRotations:rotationIndices,revision:entry?.etag??null});
+ if(req.method==='GET'){
+  const password=req.headers.get('x-admin-password')||'';
+  const secrets=configuredSecrets();
+  const role=secrets&&(timingSafeEqual(digest(password),digest(secrets.admin))?'admin':timingSafeEqual(digest(password),digest(secrets.servant))?'servant':null);
+  if(role&&draftEntry){
+   const draft=draftEntry.data;
+   const draftTags=Array.isArray(draft.tags)?draft.tags:tags;
+   const draftRoster=normalizeRosterGroups(draft.rosterGroups,draft);
+   const draftAreas=normalizeServiceAreas(draft.serviceAreas,draft);
+   const draftRotations=servingRotations(draft,draftRoster);
+   return json({...draft,title:dynamicScheduleTitle(draft.title),tags:draftTags,rosterGroups:draftRoster,serviceAreas:draftAreas,courseLinks:courseLinksForData(draft),materials:Array.isArray(draft.materials)?draft.materials:[],preschoolLessonAssignments:Array.isArray(draft.preschoolLessonAssignments)?draft.preschoolLessonAssignments:(draft.columns||[]).map(()=>null),schoolLessonAssignments:Array.isArray(draft.schoolLessonAssignments)?draft.schoolLessonAssignments:(draft.columns||[]).map(()=>null),lessonAssignments:Array.isArray(draft.lessonAssignments)?draft.lessonAssignments:(draft.columns||[]).map(()=>null),servingRotations:draftRotations,revision:draftEntry.etag,draftRevision:draftEntry.etag,publishedRevision:publicEntry?.etag??null});
+  }
+  return json({...data,title:dynamicScheduleTitle(data.title),tags,rosterGroups,serviceAreas,courseLinks:courseLinksForData(data),materials:Array.isArray(data.materials)?data.materials:[],preschoolLessonAssignments:Array.isArray(data.preschoolLessonAssignments)?data.preschoolLessonAssignments:(data.columns||[]).map(()=>null),schoolLessonAssignments:Array.isArray(data.schoolLessonAssignments)?data.schoolLessonAssignments:(data.columns||[]).map(()=>null),lessonAssignments:Array.isArray(data.lessonAssignments)?data.lessonAssignments:(data.columns||[]).map(()=>null),servingRotations:rotationIndices,revision:draftEntry?.etag??null,draftRevision:draftEntry?.etag??null,publishedRevision:publicEntry?.etag??null});
+ }
  if(req.method==='POST'){
   const secrets=configuredSecrets();
   if(!secrets)return json({error:'請設定不同且各至少16字元的 ADMIN_PASSWORD 與 SERVANT_PASSWORD'},503);
@@ -122,21 +172,39 @@ export default async function(req){
  if(!timingSafeEqual(digest(req.headers.get('x-admin-password')||''),digest(secrets[role])))return json({error:'密碼錯誤，請重新登入'},401);
  const raw=await req.text(); if(raw.length>500000)return json({error:'資料太大'},413);
  const body=JSON.parse(raw);
- const {revision,records}=body;
- if(revision!==(entry?.etag??null))return json({error:'其他人已更新，請先備份草稿再重新載入'},409);
+ const action=body.action==='draft'?'draft':'publish';
+ const {records}=body;
+ if(action==='draft'){
+  if(body.revision!==(draftEntry?.etag??null))return json({error:'草稿已被其他人更新，請重新載入草稿'},409);
+ }else{
+  if(body.revision!==(draftEntry?.etag??null))return json({error:'草稿已變更，請先儲存草稿再發布'},409);
+  if(body.publishedRevision!==(publicEntry?.etag??null))return json({error:'正式區已被其他人更新，請重新載入後再發布'},409);
+ }
  if(!Array.isArray(records)||records.length>500)return json({error:'資料格式錯誤'},400);
  const nextTags=body.tags??tags;
  const nextRosterGroups=body.rosterGroups??rosterGroups;
- if(role==='servant'&&(JSON.stringify(nextTags)!==JSON.stringify(tags)||JSON.stringify(nextRosterGroups)!==JSON.stringify(rosterGroups)))return json({error:'服事者僅可新增、修改及刪除課程'},403);
+ const nextServiceAreas=Array.isArray(body.serviceAreas)?body.serviceAreas:serviceAreas;
+ const nextCourseLinks=body.courseLinks??courseLinksForData(data);
+ const nextMaterials=(body.materials??(Array.isArray(data.materials)?data.materials:[])).map(material=>material&&typeof material==='object'?{...material,age:['preschool','school'].includes(material.age)?material.age:'preschool'}:material);
+ const normalizedExistingMaterials=(Array.isArray(data.materials)?data.materials:[]).map(material=>material&&typeof material==='object'?{...material,age:['preschool','school'].includes(material.age)?material.age:'preschool'}:material);
+ if(role==='servant'&&(JSON.stringify(nextTags)!==JSON.stringify(tags)||JSON.stringify(nextRosterGroups)!==JSON.stringify(rosterGroups)||JSON.stringify(nextServiceAreas)!==JSON.stringify(serviceAreas)||JSON.stringify(nextCourseLinks)!==JSON.stringify(courseLinksForData(data))||JSON.stringify(nextMaterials)!==JSON.stringify(normalizedExistingMaterials)))return json({error:'服事者僅可新增、修改及刪除課程'},403);
  if(!Array.isArray(nextTags)||nextTags.length<1||nextTags.length>50)return json({error:'標籤資料格式錯誤'},400);
  const tagIds=new Set();
  for(const tag of nextTags){
   if(!tag||typeof tag.id!=='string'||!/^[a-z0-9][a-z0-9-]{0,39}$/.test(tag.id)||tagIds.has(tag.id)||typeof tag.name!=='string'||!tag.name.trim()||tag.name.trim().length>40||typeof tag.color!=='string'||!/^#[0-9a-fA-F]{6}$/.test(tag.color))return json({error:'標籤資料格式錯誤'},400);
   tagIds.add(tag.id);
  }
+ if(!Array.isArray(nextCourseLinks)||nextCourseLinks.length>100||nextCourseLinks.some(link=>!link||!['preschool','school'].includes(link.age)||typeof link.title!=='string'||!link.title.trim()||link.title.trim().length>80||typeof link.url!=='string'||link.url.length>2000||!/^https?:\/\//i.test(link.url)||!validCourseUrl(link.url)))return json({error:'課程連結格式錯誤'},400);
+ if(!Array.isArray(nextMaterials)||nextMaterials.length>500)return json({error:'教材資料格式錯誤'},400);
+ const materialIds=new Set();
+ for(const material of nextMaterials){
+  if(!material||typeof material.id!=='string'||!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(material.id)||materialIds.has(material.id)||!['preschool','school'].includes(material.age)||['story','song','scripture'].some(field=>typeof material[field]!=='string'||material[field].length>200)||!['story','song','scripture'].some(field=>material[field].trim()))return json({error:'教材資料格式錯誤'},400);
+  materialIds.add(material.id);
+ }
  if(!nextRosterGroups||!Array.isArray(nextRosterGroups.preschool)||!Array.isArray(nextRosterGroups.school)||nextRosterGroups.preschool.length!==7||nextRosterGroups.school.length!==7||[...nextRosterGroups.preschool,...nextRosterGroups.school].some(group=>!group||typeof group.name!=='string'||!group.name.trim()||group.name.trim().length>40||typeof group.text!=='string'||!group.text.trim()||group.text.length>2000))return json({error:'服事輪替名單格式錯誤，學齡前與學齡各需設定七組'},400);
+ if(!Array.isArray(nextServiceAreas)||nextServiceAreas.length>100||nextServiceAreas.some(area=>!area||typeof area.id!=='string'||typeof area.name!=='string'||!area.name.trim()||area.name.trim().length>40))return json({error:'分區資料格式錯誤'},400);
  const seen=new Set();
- for(const r of records){const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(r.date);const rotations=r.rotationGroups;if(!m||Number(m[1])<1912||Number(m[1])>2200||!Number.isFinite(Date.parse(r.date))||new Date(r.date).toISOString().slice(0,10)!==r.date||seen.has(r.date)||!Array.isArray(r.cells)||r.cells.length!==4||r.cells.some(c=>typeof c.text!=='string'||c.text.length>2000||typeof c.className!=='string'||!/^[-\w ]{0,100}$/.test(c.className))||(r.tagId!==null&&r.tagId!==undefined&&!tagIds.has(r.tagId))||(rotations!==undefined&&(!rotations||['preschool','school'].some(role=>rotations[role]!==null&&(!Number.isInteger(rotations[role])||rotations[role]<1||rotations[role]>7)))))return json({error:'日期重複或欄位格式錯誤'},400);seen.add(r.date);}
+ for(const r of records){const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(r.date);const rotations=r.rotationGroups;const preschoolId=r.preschoolMaterialId??r.materialId??null;const schoolId=r.schoolMaterialId??null;const preschoolMaterial=nextMaterials.find(material=>material.id===preschoolId);const schoolMaterial=nextMaterials.find(material=>material.id===schoolId);if(!m||Number(m[1])<1912||Number(m[1])>2200||!Number.isFinite(Date.parse(r.date))||new Date(r.date).toISOString().slice(0,10)!==r.date||seen.has(r.date)||!Array.isArray(r.cells)||r.cells.length!==4||r.cells.some(c=>typeof c.text!=='string'||c.text.length>2000||typeof c.className!=='string'||!/^[-\w ]{0,100}$/.test(c.className))||(r.tagId!==null&&r.tagId!==undefined&&!tagIds.has(r.tagId))||(preschoolId!==null&&(!preschoolMaterial||preschoolMaterial.age!=='preschool'))||(schoolId!==null&&(!schoolMaterial||schoolMaterial.age!=='school'))||(rotations!==undefined&&(!rotations||['preschool','school'].some(role=>rotations[role]!==null&&(!Number.isInteger(rotations[role])||rotations[role]<1||rotations[role]>7)))))return json({error:'日期重複或欄位格式錯誤'},400);seen.add(r.date);}
  const today=taiwanToday();
  const incomingByDate=new Map(records.map(record=>[record.date,record]));
  for(let i=0;i<(data.columns||[]).length;i++){
@@ -145,14 +213,30 @@ export default async function(req){
   const incoming=incomingByDate.get(existingDate);
   const currentRotations=rotationIndices[i];
   const incomingRotations=incoming?.rotationGroups??inferredRotationForCells(incoming?.cells,rosterGroups);
-  if(!incoming||!sameCells(rowCellsForDate(data,i),incoming.cells)||(incoming.tagId??inferredTagId(data,i))!==(data.eventTags?.[i]??inferredTagId(data,i))||incomingRotations.preschool!==currentRotations.preschool||incomingRotations.school!==currentRotations.school)return json({error:'過去日期的課程不可修改或刪除'},400);
+  const incomingPreschool=incoming?.preschoolMaterialId??incoming?.materialId??null;
+  const incomingSchool=incoming?.schoolMaterialId??null;
+  const legacyId=data.lessonAssignments?.[i]??null;
+  const legacyMaterial=(data.materials||[]).find(material=>material.id===legacyId);
+  const legacyPreschool=legacyMaterial?.age==='preschool'?legacyId:null;
+  const legacySchool=legacyMaterial?.age==='school'?legacyId:null;
+  const currentPreschool=data.preschoolLessonAssignments?.[i]??legacyPreschool;
+  const currentSchool=data.schoolLessonAssignments?.[i]??legacySchool;
+  if(!incoming||!sameCells(rowCellsForDate(data,i),incoming.cells)||(incoming.tagId??inferredTagId(data,i))!==(data.eventTags?.[i]??inferredTagId(data,i))||incomingRotations.preschool!==currentRotations.preschool||incomingRotations.school!==currentRotations.school||incomingPreschool!==currentPreschool||incomingSchool!==currentSchool)return json({error:'過去日期的課程不可修改或刪除'},400);
  }
  if(records.some(record=>record.date<today&&!((data.columns||[]).some(date=>toIsoDate(date)===record.date))))return json({error:'不能新增過去日期的課程'},400);
  records.sort((a,b)=>a.date.localeCompare(b.date));
- const next={...data,tags:nextTags,rosterGroups:nextRosterGroups,eventTags:records.map(record=>record.tagId??null),servingRotations:records.map(record=>record.rotationGroups??inferredRotationForCells(record.cells,nextRosterGroups)),columns:records.map(r=>`${Number(r.date.slice(0,4))-1911}/${r.date.slice(5).replace('-','/')}`),rows:data.rows.map((r,i)=>({...r,cells:records.map(a=>a.cells[i])})),lastUpdated:new Date().toISOString()};
+ const sortedServiceAreas=normalizeServiceAreas(nextServiceAreas,data).map(area=>({id:area.id,name:area.name}));
+ const next={...data,tags:nextTags,rosterGroups:nextRosterGroups,serviceAreas:sortedServiceAreas,courseLinks:nextCourseLinks,materials:nextMaterials,preschoolLessonAssignments:records.map(record=>record.preschoolMaterialId??record.materialId??null),schoolLessonAssignments:records.map(record=>record.schoolMaterialId??null),lessonAssignments:records.map(record=>record.preschoolMaterialId??record.schoolMaterialId??record.materialId??null),eventTags:records.map(record=>record.tagId??null),servingRotations:records.map(record=>record.rotationGroups??inferredRotationForCells(record.cells,nextRosterGroups)),columns:records.map(r=>`${Number(r.date.slice(0,4))-1911}/${r.date.slice(5).replace('-','/')}`),rows:data.rows.map((r,i)=>({...r,cells:records.map(a=>a.cells[i])})),lastUpdated:new Date().toISOString()};
  delete next.revision;
- const result=await store.setJSON('schedule',next,entry?{onlyIfMatch:entry.etag}:{onlyIfNew:true});
- if(!result.modified)return json({error:'其他人已更新，請重新載入'},409);
- return json({revision:result.etag,lastUpdated:next.lastUpdated});
+ if(action==='draft'){
+  const result=await draftStore.setJSON('schedule',next,draftEntry?{onlyIfMatch:draftEntry.etag}:{onlyIfNew:true});
+  if(!result.modified)return json({error:'草稿已被其他人更新，請重新載入'},409);
+  return json({revision:result.etag,draftRevision:result.etag,publishedRevision:publicEntry?.etag??null,lastUpdated:next.lastUpdated});
+ }
+ const publicResult=await publicStore.setJSON('schedule',next,publicEntry?{onlyIfMatch:publicEntry.etag}:{onlyIfNew:true});
+ if(!publicResult.modified)return json({error:'正式區已被其他人更新，請重新載入後再發布'},409);
+ const draftResult=await draftStore.setJSON('schedule',next,draftEntry?{onlyIfMatch:draftEntry.etag}:{onlyIfNew:true});
+ if(!draftResult.modified)return json({error:'草稿同步失敗，正式區已更新請重新載入草稿'},409);
+ return json({revision:draftResult.etag,draftRevision:draftResult.etag,publishedRevision:publicResult.etag,lastUpdated:next.lastUpdated});
  } catch(e){console.error(e);return json({error:'儲存服務發生錯誤，請稍後重試'},500);}
 }

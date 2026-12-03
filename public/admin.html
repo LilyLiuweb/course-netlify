@@ -51,6 +51,14 @@
             <span class="sidebar-icon" aria-hidden="true">03</span>
             <span>服事輪替名單管理<small>學齡前與學齡輪替組</small></span>
           </button>
+          <button class="sidebar-link" type="button" data-page="links-page" aria-controls="links-page">
+            <span class="sidebar-icon" aria-hidden="true">04</span>
+            <span>課程連結管理<small>幼兒與學齡教材連結</small></span>
+          </button>
+          <button class="sidebar-link" type="button" data-page="materials-page" aria-controls="materials-page">
+            <span class="sidebar-icon" aria-hidden="true">05</span>
+            <span>教材管理<small>故事、詩歌與經節</small></span>
+          </button>
         </nav>
       </aside>
 
@@ -66,13 +74,15 @@
             </div>
             <div class="tools">
               <input id="search" placeholder="搜尋日期、課程、服事人位" aria-label="搜尋課程">
-              <input id="month" type="month" aria-label="月份">
+              <label class="range-filter-label">起始年月<input id="month-from" type="month" aria-label="起始年月"></label>
+              <span class="range-filter-separator" aria-hidden="true">至</span>
+              <label class="range-filter-label">結束年月<input id="month-to" type="month" aria-label="結束年月"></label>
               <button class="button secondary" id="clear" type="button">清除篩選</button>
               <button class="button secondary" id="backup" type="button">下載 JSON 備份</button>
             </div>
             <div class="table-wrap">
               <table>
-                <thead><tr><th>日期</th><th>標籤</th><th>學齡前服事者</th><th>學齡服事者</th><th>學齡前課程／詩歌</th><th>學齡課程／詩歌</th><th>操作</th></tr></thead>
+                <thead><tr><th>日期</th><th>標籤</th><th>學齡前教材</th><th>學齡教材</th><th>學齡前服事者</th><th>學齡服事者</th><th>學齡前課程／詩歌</th><th>學齡課程／詩歌</th><th>操作</th></tr></thead>
                 <tbody id="rows"></tbody>
               </table>
             </div>
@@ -84,6 +94,8 @@
             <form id="editor" class="form-grid">
               <label class="wide-field">日期<input type="date" id="date" required><span id="date-warning" class="field-warning hidden" role="status"></span></label>
               <label>活動標籤<select id="tag-id"></select></label>
+              <label>學齡前教材<select id="preschool-material-id"></select></label>
+              <label>學齡教材<select id="school-material-id"></select></label>
               <label>學齡前服事輪替組<select id="preschool-rotation"></select></label>
               <label>學齡服事輪替組<select id="school-rotation"></select></label>
               <label>學齡前服事者<textarea id="c0"></textarea></label>
@@ -96,6 +108,16 @@
               </div>
             </form>
             <p class="panel-help">新增日期會依日期順序帶入下一組服事者；既有課程不會因輪替名單變更而改寫。過去日期僅能複製成新日期。</p>
+          </section>
+
+          <section class="panel save-panel course-save-panel">
+            <h2>課程儲存區</h2>
+            <p id="save-area-help">草稿不會公開；確認無誤後再發布至正式區。</p>
+            <div class="tools save-actions">
+              <button id="save-draft" class="button secondary" type="button" disabled>儲存草稿</button>
+              <button id="publish" class="button primary" type="button" disabled>發布至正式區</button>
+              <button id="reload" class="button secondary" type="button">重新載入雲端資料</button>
+            </div>
           </section>
         </section>
 
@@ -118,6 +140,13 @@
             <p class="eyebrow">SERVING ROTATION</p>
             <h2 id="roster-heading">服事輪替名單管理</h2>
             <p class="panel-help">每類服事固定七組，可分別編輯組名及服事者內容。新增課程時會偵測最近一筆課程所屬組別，預設帶入下一組。</p>
+            <section class="service-area-management">
+              <div class="service-area-heading">
+                <h3>分區維護</h3>
+                <button class="button small secondary" id="add-service-area" type="button">新增分區</button>
+              </div>
+              <div id="service-area-list" class="service-area-list"></div>
+            </section>
             <div class="roster-management-grid">
               <section class="roster-role">
                 <h3>學齡前服事者</h3>
@@ -131,13 +160,35 @@
           </section>
         </section>
 
-        <section class="panel save-panel">
-          <h2>儲存至雲端</h2>
-          <p>草稿尚未公開，儲存成功後前台重新載入即可同步。</p>
-          <div class="tools save-actions">
-            <button id="save" class="button primary" type="button" disabled>儲存整張課程表</button>
-            <button id="reload" class="button secondary" type="button">重新載入雲端資料</button>
-          </div>
+        <section id="links-page" class="admin-page hidden" aria-labelledby="links-heading">
+          <section class="panel">
+            <p class="eyebrow">COURSE LINKS</p>
+            <h2 id="links-heading">課程連結管理</h2>
+            <p class="panel-help">連結會顯示在首頁「教材」區。請輸入完整的 https:// 或 http:// 網址。</p>
+            <div id="course-link-list" class="course-link-list"></div>
+            <form id="new-course-link" class="course-link-form">
+              <label>適用分區<select id="new-link-age"><option value="preschool">幼兒</option><option value="school">學齡</option></select></label>
+              <label>連結名稱<input id="new-link-title" maxlength="80" required></label>
+              <label>網址<input id="new-link-url" type="url" placeholder="https://" maxlength="2000" required></label>
+              <button class="button primary" type="submit">新增連結</button>
+            </form>
+          </section>
+        </section>
+
+        <section id="materials-page" class="admin-page hidden" aria-labelledby="materials-heading">
+          <section class="panel">
+            <p class="eyebrow">LESSON MATERIALS</p>
+            <h2 id="materials-heading">教材管理</h2>
+            <p class="panel-help">先建立教材，再於課程編輯時選擇教材並綁定日期。範例：故事「聖靈17：挪亞造方舟」、詩歌「兒詩1202 挪亞造方舟」、經節「來十一7上」。</p>
+            <div id="material-list" class="material-list"></div>
+            <form id="new-material" class="material-form">
+              <label>適用年齡<select id="new-material-age"><option value="preschool">學齡前</option><option value="school">學齡</option></select></label>
+              <label>故事<input id="new-material-story" maxlength="200" placeholder="例如：聖靈17：挪亞造方舟"></label>
+              <label>詩歌<input id="new-material-song" maxlength="200" placeholder="例如：兒詩1202 挪亞造方舟"></label>
+              <label>經節<input id="new-material-scripture" maxlength="200" placeholder="例如：來十一7上"></label>
+              <button class="button primary" type="submit">新增教材</button>
+            </form>
+          </section>
         </section>
       </div>
     </div>

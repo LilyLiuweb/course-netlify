@@ -56,6 +56,7 @@ h1 { margin-bottom: 8px; color: #243552; font-size: clamp(28px, 4vw, 38px); lett
 .section-heading h2 { margin: 0; }
 .save-panel { margin-top: 17px; }
 .save-actions { margin-top: 12px; }
+.course-save-panel { margin-top: 17px; }
 .admin-page.hidden { display: none !important; }
 
 .panel {
@@ -110,6 +111,11 @@ input::placeholder { color: #a1aabc; }
 .tag-create-form { display: flex; align-items: end; gap: 12px; padding-top: 16px; border-top: 1px solid #edf1f6; }
 .tag-create-form label:first-child { flex: 1; }
 .roster-management-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin-top: 18px; }
+.service-area-management { margin: 18px 0 22px; padding: 14px; border: 1px solid #e8edf5; border-radius: 13px; background: #fafbfe; }
+.service-area-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.service-area-heading h3 { margin: 0; color: #2e4162; font-size: 15px; }
+.service-area-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.service-area-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 7px; }
 .roster-role { min-width: 0; }
 .roster-role h3 { margin: 0 0 12px; color: #2e4162; font-size: 15px; }
 .roster-group-list { display: grid; gap: 10px; }
@@ -117,6 +123,14 @@ input::placeholder { color: #a1aabc; }
 .roster-group-heading { display: grid; grid-template-columns: 58px minmax(0, 1fr); align-items: end; gap: 10px; margin-bottom: 10px; }
 .roster-group-number { display: grid; min-height: 44px; place-items: center; border-radius: 10px; background: #eef1ff; color: #4969b0; font-size: 12px; font-weight: 800; }
 .roster-group-card textarea { min-height: 82px; }
+.roster-people { display: grid; gap: 8px; margin-bottom: 10px; }
+.roster-person { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: center; gap: 7px; }
+.course-link-list, .material-list { display: grid; gap: 10px; margin: 18px 0; }
+.course-link-row { display: grid; grid-template-columns: 120px minmax(120px, .7fr) minmax(180px, 2fr) auto; gap: 9px; align-items: center; }
+.course-link-form { display: grid; grid-template-columns: 120px minmax(140px, .8fr) minmax(180px, 2fr) auto; gap: 10px; align-items: end; padding-top: 16px; border-top: 1px solid #edf1f6; }
+.material-form, .material-card { display: grid; grid-template-columns: 110px repeat(3, minmax(0, 1fr)) auto; gap: 10px; align-items: end; }
+.material-card { padding: 13px; border: 1px solid #e8edf5; border-radius: 13px; background: #fafbfe; }
+.material-form { padding-top: 16px; border-top: 1px solid #edf1f6; }
 .panel-help { margin: 10px 0 0; line-height: 1.7; }
 
 .course-card { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 14px 15px; border: 1px solid #e9edf3; border-radius: 13px; }
@@ -134,12 +148,16 @@ input::placeholder { color: #a1aabc; }
 .tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .tools input { flex: 1; min-width: 150px; }
 .tools input[type=month] { flex: 0 1 190px; }
-.table-wrap { margin-top: 18px; overflow-x: auto; border: 1px solid #e9edf3; border-radius: 14px; }
+.range-filter-label { display: flex; width: 190px; flex: 0 0 190px; flex-direction: column; gap: 5px; }
+.range-filter-label input[type=month] { width: 190px; min-width: 190px; max-width: 190px; flex: none; }
+.range-filter-separator { align-self: flex-end; margin-bottom: 12px; color: #8491a4; font-size: 13px; }
+.table-wrap { margin-top: 18px; max-height: 65vh; overflow: auto; border: 1px solid #e9edf3; border-radius: 14px; }
 .table-scroll-hint { display: none; margin: 8px 0 0; color: #8491a4; font-size: 11px; text-align: right; }
 table { width: 100%; border-collapse: collapse; text-align: left; }
-th { padding: 12px 10px; border-bottom: 1px solid #e7ecf3; background: #f8f9fd; color: #8996a9; font-size: 11px; font-weight: 800; white-space: nowrap; }
+th { position: sticky; top: 0; z-index: 3; padding: 12px 10px; border-bottom: 1px solid #e7ecf3; background: #f8f9fd; color: #8996a9; font-size: 11px; font-weight: 800; white-space: nowrap; }
 td { min-width: 130px; padding: 13px 10px; border-bottom: 1px solid #edf0f5; color: #3c4e68; font-size: 13px; vertical-align: middle; white-space: pre-wrap; overflow-wrap: anywhere; }
-td:first-child { min-width: 110px; white-space: nowrap; font-weight: 700; }
+th:first-child { left: 0; z-index: 5; box-shadow: 1px 0 0 #e7ecf3; }
+td:first-child { position: sticky; left: 0; z-index: 2; min-width: 110px; background: #fff; box-shadow: 1px 0 0 #edf0f5; white-space: nowrap; font-weight: 700; }
 tr:last-child td { border-bottom: 0; }
 .state { display: inline-flex; align-items: center; gap: 6px; color: #23855f; font-size: 12px; font-weight: 700; white-space: nowrap; }
 .state.off { color: #9a6b3c; }
@@ -162,7 +180,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .admin-layout { grid-template-columns: 1fr; gap: 14px; }
   .admin-sidebar { position: static; padding: 10px; }
   .sidebar-title { margin: 2px 6px 8px; }
-  .sidebar-nav { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+  .sidebar-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
   .sidebar-link { align-items: flex-start; flex-direction: column; gap: 6px; min-height: 75px; padding: 9px 7px; font-size: 11px; }
   .sidebar-link small { font-size: 9px; }
   .sidebar-icon { width: 25px; height: 25px; flex-basis: 25px; border-radius: 7px; font-size: 9px; }
@@ -173,9 +191,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .course-list { grid-template-columns: 1fr; }
   .tag-create-form { align-items: stretch; flex-direction: column; }
   .tag-row { grid-template-columns: minmax(100px, 1fr) 44px auto; }
+  .course-link-row, .course-link-form, .material-form, .material-card { grid-template-columns: 1fr; }
+  .service-area-list { grid-template-columns: 1fr; }
+  .roster-person { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
   .tag-preview { display: none; }
   th:nth-child(3), td:nth-child(3) { min-width: 150px; }
-  .tools input, .tools input[type=month] { flex: 1 1 100%; }
+  .tools input { flex: 1 1 100%; }
+  .range-filter-label, .range-filter-label input[type=month] { width: 100%; min-width: 0; max-width: none; flex: 1 1 100%; }
+  .range-filter-separator { align-self: center; margin: 0; }
   .table-scroll-hint { display: block; }
 }
 @media (prefers-reduced-motion: reduce) {
