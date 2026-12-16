@@ -619,6 +619,14 @@ function render() {
       postpone.title = '將此日期起的所有課程往後移七天，空出日期可新增活動';
       postpone.onclick = () => postponeFrom(record.date);
       actions.append(postpone);
+      const moveUp = document.createElement('button');
+      moveUp.type = 'button';
+      moveUp.textContent = '往上移一週';
+      moveUp.className = 'button small secondary';
+      moveUp.disabled = busy;
+      moveUp.title = '將此日期起的所有課程往前移七天';
+      moveUp.onclick = () => moveFrom(record.date, -7);
+      actions.append(moveUp);
     }
     row.append(actions);
     body.append(row);
@@ -636,27 +644,39 @@ function render() {
 }
 
 function postponeFrom(date) {
+  moveFrom(date, 7);
+}
+
+function moveFrom(date, weekOffset) {
   if (!loaded || busy) return;
   if (!$('editor-panel').classList.contains('hidden')) {
-    msg('請先套用或取消目前的課程編輯，再進行順延');
+    msg('請先套用或取消目前的課程編輯，再進行課程移動');
     return;
   }
-  if (!confirm(`將 ${date} 起的所有課程各往後順延一週？空出的日期可再新增活動。`)) return;
+  const movingForward = weekOffset > 0;
+  const actionName = movingForward ? '順延一週' : '往上移一週';
+  const confirmText = movingForward
+    ? `將 ${date} 起的所有課程各往後順延一週？空出的日期可再新增活動。`
+    : `將 ${date} 起的所有課程各往前移一週？請確認移動後沒有課程日期衝突。`;
+  if (!confirm(confirmText)) return;
   const shifted = records.map(record => {
     if (record.date < date) return record;
     const nextDate = new Date(`${record.date}T12:00:00Z`);
-    nextDate.setUTCDate(nextDate.getUTCDate() + 7);
+    nextDate.setUTCDate(nextDate.getUTCDate() + weekOffset);
     return { ...record, date: nextDate.toISOString().slice(0, 10) };
   });
-  if (shifted.some(record => Number(record.date.slice(0, 4)) > 2200) ||
+  if (shifted.some(record => Number(record.date.slice(0, 4)) < 2000 ||
+                            Number(record.date.slice(0, 4)) > 2200) ||
       new Set(shifted.map(record => record.date)).size !== shifted.length) {
-    msg('順延後日期超出可用範圍或與其他課程衝突，未進行變更');
+    msg(`${actionName}後日期超出可用範圍或與其他課程衝突，未進行變更`);
     return;
   }
   records = shifted.sort((left, right) => left.date.localeCompare(right.date));
   markDirty();
   render();
-  msg(`已將 ${date} 起的課程順延一週；請新增課程填入空出的日期`);
+  msg(movingForward
+    ? `已將 ${date} 起的課程順延一週；請新增課程填入空出的日期`
+    : `已將 ${date} 起的課程往上移一週`);
 }
 
 function applyRole(role) {
