@@ -9,14 +9,15 @@
   ageFilter: 'all'
 };
 
-function taiwanCurrentMonth() {
+function taiwanCurrentDate() {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Taipei',
     year: 'numeric',
-    month: '2-digit'
+    month: '2-digit',
+    day: '2-digit'
   }).formatToParts(new Date());
   const part = type => parts.find(item => item.type === type)?.value;
-  return `${part('year')}-${part('month')}`;
+  return new Date(Number(part('year')), Number(part('month')) - 1, Number(part('day')));
 }
 
 function parseTaiwaneseDate(dateStr) {
@@ -53,6 +54,14 @@ function renderWeekView(visibleColumnInfos, data) {
   const weekViewContainer = document.getElementById('week-view-container');
   weekViewContainer.innerHTML = '';
   const weekInfos = getWeekColumnInfos(visibleColumnInfos);
+
+  if (weekInfos.length === 0) {
+    const emptyMessage = document.createElement('p');
+    emptyMessage.className = 'week-view-empty';
+    emptyMessage.textContent = '目前沒有符合條件的活動。';
+    weekViewContainer.appendChild(emptyMessage);
+    return;
+  }
 
   const grid = document.createElement('div');
   grid.className = 'week-view-grid';
@@ -453,26 +462,10 @@ function applyFilterToColumns(visibleColumnInfos, data, filterType, monthFilter,
 
   let baseInfos = allInfos;
   if (!hasActiveFilter) {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
-    const upcomingInfos = allInfos.filter(info => info.jsDate >= today);
-    if (upcomingInfos.length === 0) {
-      baseInfos = allInfos;
-    } else {
-      const firstUpcomingDate = upcomingInfos[0].jsDate;
-      const weekStart = new Date(firstUpcomingDate);
-      const day = weekStart.getDay();
-      weekStart.setDate(weekStart.getDate() - day);
-
-      if (window.matchMedia('(max-width: 800px)').matches) {
-        const weekEnd = new Date(weekStart);
-        weekEnd.setDate(weekEnd.getDate() + 14);
-        baseInfos = upcomingInfos.filter(info => info.jsDate >= weekStart && info.jsDate < weekEnd);
-      } else {
-        baseInfos = upcomingInfos.filter(info => info.jsDate >= weekStart);
-      }
-    }
+    const today = taiwanCurrentDate();
+    const windowEnd = new Date(today);
+    windowEnd.setDate(today.getDate() + 14);
+    baseInfos = allInfos.filter(info => info.jsDate >= today && info.jsDate < windowEnd);
   }
 
   return baseInfos.filter(info => {
@@ -642,22 +635,6 @@ document.getElementById('person-select').addEventListener('change', (event) => {
     renderView(visibleColumnInfos, calendarState.data);
   }
 });
-
-const mobileScheduleMedia = window.matchMedia('(max-width: 800px)');
-const mobileViewLabel = document.querySelector('#view-mode-select option[value="week"]');
-function updateMobileViewLabel() {
-  if (mobileViewLabel) mobileViewLabel.textContent = mobileScheduleMedia.matches ? '近兩週列表' : '本週列表';
-}
-updateMobileViewLabel();
-if (typeof mobileScheduleMedia.addEventListener === 'function') {
-  mobileScheduleMedia.addEventListener('change', () => {
-    updateMobileViewLabel();
-    if (calendarState.data) {
-      const visibleColumnInfos = applyFilterToColumns(getVisibleColumnInfos(calendarState.data), calendarState.data, calendarState.filterType, calendarState.monthFilter, calendarState.ageFilter, calendarState.personFilter);
-      renderView(visibleColumnInfos, calendarState.data);
-    }
-  });
-}
 
 // document.getElementById('age-select').addEventListener('change', (event) => {
 //   calendarState.ageFilter = event.target.value;
@@ -909,11 +886,5 @@ function printA4() {
 
 const printBtn = document.getElementById('print-a4-btn');
 if (printBtn) printBtn.addEventListener('click', printA4);
-
-const monthFromInput = document.getElementById('month-from');
-if (monthFromInput && !monthFromInput.value) {
-  monthFromInput.value = taiwanCurrentMonth();
-  calendarState.monthFilter.from = monthFromInput.value;
-}
 
 loadSchedule();

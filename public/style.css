@@ -305,6 +305,13 @@ select:focus-visible {
   gap: 16px;
 }
 
+.week-view-empty {
+  margin: 0;
+  padding: 28px 16px;
+  color: #71809a;
+  text-align: center;
+}
+
 .week-day-card {
   display: flex;
   min-width: 0;
